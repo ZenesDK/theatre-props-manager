@@ -1,72 +1,105 @@
-"""Страницы бронирований: список и карточка брони.
+"""Страницы бронирований: список с фильтрами и сортировкой,
+карточка брони, статистика.
 
-Начиная с ПР7 список броней получает данные из базы SQLite
-(см. sql/queries.sql): JOIN соединяет reservations с props,
-productions и employees, поэтому на странице видны понятные
-названия, а не идентификаторы. Карточка брони продолжает
-работать на данных ПР3: JSON-хранилище сохранено как
-предыдущая реализация предметной области.
+Начиная с ПР9 данные получают средствами Django ORM:
+модели Reservation, Production, Employee (приложение
+reservations) и Prop (приложение props). Фильтрация по
+внешним ключам выполняется без ручного JOIN, связанные
+объекты загружаются select_related(), статистика строится
+агрегатными функциями Count и Q. Доменные классы ПР3 и
+JSON-хранилище сохранены как предыдущая реализация
+предметной области (консольный интерфейс).
 """
 
-import sqlite3
+from datetime import datetime
 
+from django.db.models import Count, F, Q
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 
-from db.database import get_connection
-from models.props import Prop
-from models.reservations import Reservation
-from storage import (
-    load_employees,
-    load_locations,
-    load_productions,
-    load_props,
-    load_reservations,
-)
-from utils import find_by_id
-
-
-def load_domain_data(
-) -> tuple[list[Reservation], list[Prop]]:
-    """Загрузить коллекции предметной области средствами ПР3."""
-    locations = load_locations()
-    props_list = load_props(locations)
-    productions = load_productions()
-    employees = load_employees()
-    reservations = load_reservations(
-        props_list, productions, employees
-    )
-    return reservations, props_list
+from props.models import Prop
+from reservations.models import Production, Reservation
 
 
 def reservations(request: HttpRequest) -> HttpResponse:
-    """Активные брони из SQLite: JOIN предметов и постановок."""
-    conn = get_connection()
-    conn.row_factory = sqlite3.Row
-    reservations_list = conn.execute(
-        """
-        SELECT reservations.id,
-               strftime('%d.%m.%Y',
-                        reservations.reservation_date)
-                   AS reservation_date,
-               props.name AS prop_name,
-               productions.title AS production_title,
-               employees.full_name AS reserved_by_name,
-               reservations.is_cancelled
-        FROM reservations
-        JOIN props
-            ON reservations.prop_id = props.id
-        JOIN productions
-            ON reservations.production_id = productions.id
-        LEFT JOIN employees
-            ON reservations.reserved_by_id = employees.id
-        WHERE reservations.is_cancelled = 0
-        ORDER BY reservations.reservation_date;
-        """
-    ).fetchall()
-    conn.close()
+    """Активные брони из ORM с фильтрацией и сортировкой.
+
+    Параметры GET:
+    - date=ГГГГ-ММ-ДД — только брони на эту дату;
+    - prop=идентификатор — брони конкретного предмета
+      (фильтр по внешнему ключу prop_id);
+    - production=идентификатор — брони под постановку;
+    - sort=date|prop|production — поле сортировки, выбирается
+      из заранее заданного словаря допустимых значений.
+
+    Названия предмета и постановки подставляются из связанных
+    моделей через annotate + F под прежними для шаблона
+    именами prop_name и production_title.
+    """
+    search_date = request.GET.get("date", "").strip()
+    prop_id = request.GET.get("prop", "").strip()
+    production_id = request.GET.get("production", "").strip()
+    sort = request.GET.get("sort", "date")
+    error = None
+
+    reservations_list = Reservation.objects.filter(
+        is_cancelled=False,
+    )
+
+    if search_date:
+        try:
+            selected_date = datetime.strptime(
+                search_date,
+                "%Y-%m-%d",
+            ).date()
+        except ValueError:
+            error = "Укажите корректную дату."
+        else:
+            reservations_list = reservations_list.filter(
+                reservation_date=selected_date,
+            )
+
+    if prop_id.isdigit():
+        reservations_list = reservations_list.filter(
+            prop_id=int(prop_id),
+        )
+    if production_id.isdigit():
+        reservations_list = reservations_list.filter(
+            production_id=int(production_id),
+        )
+
+    reservations_list = (
+        reservations_list
+        .annotate(
+            prop_name=F("prop__name"),
+            production_title=F("production__title"),
+        )
+        .values(
+            "id",
+            "reservation_date",
+            "prop_name",
+            "production_title",
+            "is_cancelled",
+        )
+    )
+
+    sort_fields = {
+        "date": "reservation_date",
+        "prop": "prop_name",
+        "production": "production_title",
+    }
+    sort_field = sort_fields.get(sort, "reservation_date")
+    reservations_list = reservations_list.order_by(sort_field, "id")
+
     context = {
         "reservations": reservations_list,
+        "search_date": search_date,
+        "selected_prop": prop_id,
+        "selected_production": production_id,
+        "sort": sort,
+        "props": Prop.objects.order_by("name"),
+        "productions": Production.objects.order_by("title"),
+        "error": error,
     }
     return render(
         request,
@@ -79,9 +112,20 @@ def reservation_detail(
     request: HttpRequest,
     reservation_id: int,
 ) -> HttpResponse:
-    """Карточка брони; 404, если бронирование не найдено."""
-    reservations_list, _ = load_domain_data()
-    reservation = find_by_id(reservations_list, reservation_id)
+    """Карточка брони из ORM; 404, если бронирование не найдено.
+
+    select_related загружает предмет, постановку и оформителя
+    одним SQL-запросом: на карточке они доступны через
+    внешние ключи без дополнительных обращений к базе.
+    """
+    reservation = get_object_or_404(
+        Reservation.objects.select_related(
+            "prop",
+            "production",
+            "reserved_by",
+        ),
+        pk=reservation_id,
+    )
     context = {
         "reservation": reservation,
     }
@@ -89,34 +133,38 @@ def reservation_detail(
         request,
         "reservations/reservation_detail.html",
         context,
-        status=404 if reservation is None else 200,
     )
 
 
 def statistics(request: HttpRequest) -> HttpResponse:
-    """Статистика: число активных броней по предметам.
+    """Статистика: активные брони по каждому предмету.
 
-    LEFT JOIN включает предметы без броней: группа с
-    COUNT = 0 остаётся в результате. Данные группируются
-    средствами SQL (GROUP BY), а не в Python.
+    Запрос строится от модели Prop — предмет без броней
+    остаётся в результате со значением 0 (аналог LEFT JOIN).
+    Условие внутри Count(..., filter=Q(...)) учитывает только
+    активные брони, не сужая исходный набор предметов.
     """
-    conn = get_connection()
-    conn.row_factory = sqlite3.Row
-    statistics_data = conn.execute(
-        """
-        SELECT props.name AS prop_name,
-               COUNT(reservations.id) AS reservations_count
-        FROM props
-        LEFT JOIN reservations
-            ON props.id = reservations.prop_id
-            AND reservations.is_cancelled = 0
-        GROUP BY props.id, props.name
-        ORDER BY reservations_count DESC, props.name;
-        """
-    ).fetchall()
-    conn.close()
+    statistics_data = (
+        Prop.objects
+        .annotate(
+            reservations_count=Count(
+                "reservations",
+                filter=Q(reservations__is_cancelled=False),
+            ),
+            prop_name=F("name"),
+        )
+        .values(
+            "prop_name",
+            "reservations_count",
+        )
+        .order_by("-reservations_count", "prop_name")
+    )
+    total = Reservation.objects.filter(
+        is_cancelled=False,
+    ).aggregate(total=Count("id"))["total"]
     context = {
         "statistics": statistics_data,
+        "total_active": total,
     }
     return render(
         request,
