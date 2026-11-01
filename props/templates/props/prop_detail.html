@@ -47,7 +47,7 @@
         <p class="card-text">
             <strong>Ближайшая бронь:</strong>
             {% if upcoming %}
-                {{ upcoming.date|date:"d.m.Y" }} —
+                {{ upcoming.reservation_date|date:"d.m.Y" }} —
                 {{ upcoming.production.title }}
             {% else %}
                 нет активных броней

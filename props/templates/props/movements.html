@@ -14,12 +14,15 @@
         <span class="badge bg-dark">
             {{ movement.movement_type }}
         </span>
-        [{{ movement.inventory_number }}]
-        {{ movement.prop_name }} — {{ movement.moved_at }}
+        [{{ movement.prop.inventory_number }}]
+        {{ movement.prop.name }} —
+        {{ movement.moved_at|date:"d.m.Y H:i" }}
         <br>
         <small class="text-muted">
-            Локация: {{ movement.location_name|default:"—" }} |
-            Сотрудник: {{ movement.employee_name|default:"—" }}
+            Локация:
+            {{ movement.location.name|default:"—" }} |
+            Сотрудник:
+            {{ movement.employee.full_name|default:"—" }}
         </small>
         <br>
         <small>{{ movement.purpose }}</small>

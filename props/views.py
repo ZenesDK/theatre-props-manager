@@ -1,155 +1,127 @@
-"""Страницы реквизита: список, карточка, поиск, журнал.
+"""Страницы реквизита: список с поиском, карточка, поиск
+свободных предметов, журнал перемещений.
 
-Начиная с ПР7 список предметов, поиск свободных предметов
-и журнал перемещений получают данные из базы SQLite
-(см. sql/queries.sql) средствами модуля sqlite3: соединение
-с row_factory = sqlite3.Row позволяет обращаться к полям
-результата по именам прямо в шаблоне. Карточка предмета
-продолжает работать на данных ПР3: JSON-хранилище сохранено
-как предыдущая реализация предметной области.
+Начиная с ПР9 данные получают средствами Django ORM:
+модели Location, Prop, Movement (приложение props) и
+Reservation (приложение reservations). Структура базы
+управляется миграциями, связанные объекты загружаются
+через внешние ключи и select_related(). Доменные классы
+ПР3 и JSON-хранилище сохранены как предыдущая реализация
+предметной области (консольный интерфейс).
 """
 
-import sqlite3
-from datetime import date
+from datetime import date, datetime
 
+from django.db.models import Q
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 
-from db.database import get_connection
-from models.props import Prop
-from models.reservations import (
-    Reservation,
-    find_upcoming_reservation,
-    is_prop_available,
-)
-from storage import (
-    load_employees,
-    load_locations,
-    load_productions,
-    load_props,
-    load_reservations,
-)
-from utils import find_by_id
-
-
-def load_domain_data() -> tuple[list[Prop], list[Reservation]]:
-    """Загрузить коллекции предметной области средствами ПР3."""
-    locations = load_locations()
-    props_list = load_props(locations)
-    productions = load_productions()
-    employees = load_employees()
-    reservations = load_reservations(
-        props_list, productions, employees
-    )
-    return props_list, reservations
+from props.models import Movement, Prop
+from reservations.models import Reservation
 
 
 def props(request: HttpRequest) -> HttpResponse:
-    """Список предметов реквизита из базы данных SQLite."""
-    conn = get_connection()
-    conn.row_factory = sqlite3.Row
-    props_list = conn.execute(
-        """
-        SELECT id, inventory_number, name, category, status
-        FROM props
-        ORDER BY name;
-        """
-    ).fetchall()
-    conn.close()
+    """Список предметов из ORM с поиском по названию и номеру.
+
+    Параметр GET ?q= отбирает предметы, у которых подстрока
+    встречается в названии или инвентарном номере (без учёта
+    регистра). Без параметра возвращается весь каталог.
+    """
+    query = request.GET.get("q", "").strip()
+    props_list = Prop.objects.all()
+    if query:
+        props_list = props_list.filter(
+            Q(name__icontains=query)
+            | Q(inventory_number__icontains=query)
+        )
+    props_list = props_list.order_by("name")
     context = {
         "props": props_list,
+        "search_query": query,
     }
     return render(request, "props/prop_list.html", context)
 
 
 def prop_detail(request: HttpRequest, prop_id: int) -> HttpResponse:
-    """Карточка предмета; 404, если предмет не найден."""
-    props_list, reservations = load_domain_data()
-    prop = find_by_id(props_list, prop_id)
-    available = False
-    upcoming = None
-    if prop is not None:
-        available = is_prop_available(
-            prop, reservations, date.today()
+    """Карточка предмета из ORM; 404, если предмет не найден."""
+    prop = get_object_or_404(
+        Prop.objects.select_related("location"),
+        pk=prop_id,
+    )
+    today = date.today()
+    available = prop.is_available_on(today)
+    upcoming = (
+        Reservation.objects.filter(
+            prop=prop,
+            is_cancelled=False,
+            reservation_date__gte=today,
         )
-        upcoming = find_upcoming_reservation(
-            reservations, prop, date.today()
-        )
+        .order_by("reservation_date", "id")
+        .first()
+    )
     context = {
         "prop": prop,
         "available": available,
         "upcoming": upcoming,
     }
-    return render(
-        request,
-        "props/prop_detail.html",
-        context,
-        status=404 if prop is None else 200,
-    )
+    return render(request, "props/prop_detail.html", context)
 
 
 def available(request: HttpRequest) -> HttpResponse:
     """Поиск предметов, свободных на выбранную дату.
 
-    Дата приходит из формы параметром GET ?date=ГГГГ-ММ-ДД
-    и подставляется в SQL отдельным параметром ?. Если дата
-    не выбрана, запрос к базе не выполняется: страница
+    Дата приходит из формы параметром GET ?date=ГГГГ-ММ-ДД.
+    Свободен предмет, у которого нет активной брони на дату
+    (exclude по подзапросу) и который не утерян и не списан
+    (exclude по статусу). Отменённые брони не блокируют.
+    Если дата не выбрана, запрос не выполняется: страница
     показывает только форму поиска.
     """
-    search_date = request.GET.get("date")
+    search_date = request.GET.get("date", "").strip()
     props_list = []
+    error = None
     if search_date:
-        conn = get_connection()
-        conn.row_factory = sqlite3.Row
-        props_list = conn.execute(
-            """
-            SELECT id, inventory_number, name, category, status
-            FROM props
-            WHERE id NOT IN (
-                SELECT prop_id
-                FROM reservations
-                WHERE reservation_date = ?
-                  AND is_cancelled = 0
+        try:
+            selected_date = datetime.strptime(
+                search_date,
+                "%Y-%m-%d",
+            ).date()
+        except ValueError:
+            error = "Укажите корректную дату."
+        else:
+            busy_ids = Reservation.objects.filter(
+                reservation_date=selected_date,
+                is_cancelled=False,
+            ).values_list("prop_id", flat=True)
+            props_list = (
+                Prop.objects.exclude(pk__in=busy_ids)
+                .exclude(
+                    status__in=[
+                        Prop.STATUS_LOST,
+                        Prop.STATUS_WRITTEN_OFF,
+                    ]
+                )
+                .order_by("name")
             )
-              AND status NOT IN ('утерян', 'списан')
-            ORDER BY name;
-            """,
-            [search_date],
-        ).fetchall()
-        conn.close()
     context = {
         "props": props_list,
         "search_date": search_date,
+        "error": error,
     }
     return render(request, "props/available.html", context)
 
 
 def movements(request: HttpRequest) -> HttpResponse:
-    """Журнал перемещений из SQLite (JOIN трёх таблиц)."""
-    conn = get_connection()
-    conn.row_factory = sqlite3.Row
-    movements_list = conn.execute(
-        """
-        SELECT movements.id,
-               strftime('%d.%m.%Y %H:%M', movements.moved_at)
-                   AS moved_at,
-               movements.movement_type,
-               props.name AS prop_name,
-               props.inventory_number,
-               locations.name AS location_name,
-               employees.full_name AS employee_name,
-               movements.purpose
-        FROM movements
-        JOIN props
-            ON movements.prop_id = props.id
-        LEFT JOIN locations
-            ON movements.location_id = locations.id
-        LEFT JOIN employees
-            ON movements.employee_id = employees.id
-        ORDER BY movements.moved_at DESC, movements.id DESC;
-        """
-    ).fetchall()
-    conn.close()
+    """Журнал перемещений из ORM со связанными объектами.
+
+    select_related загружает предмет, локацию и сотрудника
+    одним SQL-запросом с объединением таблиц.
+    """
+    movements_list = Movement.objects.select_related(
+        "prop",
+        "location",
+        "employee",
+    ).order_by("-moved_at", "-id")
     context = {
         "movements": movements_list,
     }

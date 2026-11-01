@@ -23,7 +23,11 @@
     </div>
 </form>
 
-{% if search_date %}
+{% if error %}
+<p class="text-danger">{{ error }}</p>
+{% endif %}
+
+{% if search_date and not error %}
 <h2 class="h4">Дата: {{ search_date }}</h2>
 {% for prop in props %}
     {% include "props/includes/prop_card.html" %}
