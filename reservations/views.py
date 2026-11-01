@@ -13,6 +13,7 @@ JSON-хранилище сохранены как предыдущая реал�
 
 from datetime import datetime
 
+from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -34,7 +35,8 @@ def reservations(request: HttpRequest) -> HttpResponse:
 
     Названия предмета и постановки подставляются из связанных
     моделей через annotate + F под прежними для шаблона
-    именами prop_name и production_title.
+    именами prop_name и production_title. Список разбивается
+    на страницы Paginator-ом: на странице 5 броней.
     """
     search_date = request.GET.get("date", "").strip()
     prop_id = request.GET.get("prop", "").strip()
@@ -91,8 +93,16 @@ def reservations(request: HttpRequest) -> HttpResponse:
     sort_field = sort_fields.get(sort, "reservation_date")
     reservations_list = reservations_list.order_by(sort_field, "id")
 
+    # Пагинация применяется после фильтрации и сортировки:
+    # страницы получают уже отобранный и упорядоченный список.
+    # get_page возвращает первую страницу при некорректном
+    # параметре и последнюю — при номере за границей.
+    paginator = Paginator(reservations_list, 5)
+    page_obj = paginator.get_page(request.GET.get("page"))
+
     context = {
-        "reservations": reservations_list,
+        "reservations": page_obj,
+        "page_obj": page_obj,
         "search_date": search_date,
         "selected_prop": prop_id,
         "selected_production": production_id,
