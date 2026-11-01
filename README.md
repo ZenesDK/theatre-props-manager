@@ -3,10 +3,12 @@
 Приложение для учёта, выдачи, бронирования и инвентаризации
 театрального реквизита. Консольная версия (ПР3) дополнена
 веб-интерфейсом на Django (ПР5), переведена на систему
-шаблонов Django (ПР6) и получила слой реляционного хранения
-данных SQLite (ПР7). Предметная область представлена
-объектной моделью: шесть классов, коллекции объектов,
-хранение данных в JSON и базе данных SQLite.
+шаблонов Django (ПР6), получила слой реляционного хранения
+данных SQLite (ПР7) и переведена на Django ORM (ПР9):
+сущности описаны моделями, структура базы управляется
+миграциями, представления получают данные через ORM.
+Доменные классы ПР3 и SQL-слой ПР7 сохранены как
+предыдущие реализации предметной области.
 
 ## Назначение
 
@@ -110,11 +112,14 @@ view-функции подготавливают данные и передаю�
 Генерация HTML в Python-коде не используется; функция
 `page()` из ПР5 удалена.
 
-Данные загружаются средствами ПР3: view-функции вызывают
-`load_props()`, `load_reservations()`, `find_by_id()`
-и `is_prop_available()` — предметная логика не дублируется,
-JSON временно остаётся источником данных до перехода
-на Django ORM.
+Данные загружаются средствами Django ORM (ПР9): представления
+обращаются к моделям (`Prop.objects.filter(...)`,
+`Reservation.objects.select_related(...)`) и передают
+результаты в шаблоны через контекст. Карточки предмета
+и брони тоже работают на ORM (`get_object_or_404`);
+JSON-хранилище и доменные классы ПР3 используются
+консольной версией и сохранены как предыдущая реализация
+предметной области.
 
 ### Django Template Language
 
@@ -162,75 +167,89 @@ Bootstrap 5.3 сохранён для базовой вёрстки; собст�
 | URL | Страница | View-функция |
 |---|---|---|
 | `/` | главная: описание и навигация | `homepage.views.index()` |
-| `/props/` | список реквизита из SQLite (статусы-бейджи) | `props.views.props()` |
-| `/props/available/` | поиск свободного реквизита на дату (форма GET, подзапрос NOT IN) | `props.views.available()` |
-| `/props/movements/` | журнал перемещений из SQLite (JOIN) | `props.views.movements()` |
-| `/props/<int:prop_id>/` | карточка предмета: статус, локация, свободность на сегодня (логика ПР3), ближайшая бронь | `props.views.prop_detail()` |
-| `/reservations/` | активные брони из SQLite (JOIN трёх таблиц) | `reservations.views.reservations()` |
-| `/reservations/statistics/` | статистика: количество активных броней по предметам (COUNT + GROUP BY) | `reservations.views.statistics()` |
-| `/reservations/<int:reservation_id>/` | карточка брони: предмет, дата, постановка, оформитель | `reservations.views.reservation_detail()` |
+| `/props/` | список реквизита из ORM с поиском по названию и инвентарному номеру (`?q=`, icontains) | `props.views.props()` |
+| `/props/available/` | поиск свободного реквизита на дату: `exclude()` по подзапросу активных броней и по статусам; проверка корректности даты | `props.views.available()` |
+| `/props/movements/` | журнал перемещений из ORM: `select_related` предмета, локации и сотрудника | `props.views.movements()` |
+| `/props/<int:prop_id>/` | карточка предмета (`get_object_or_404`): статус, локация, свободность на сегодня, ближайшая бронь | `props.views.prop_detail()` |
+| `/reservations/` | активные брони из ORM с фильтрацией (`?date=`, `?prop=`, `?production=`), сортировкой (`?sort=`) и пагинацией (5 на страницу) | `reservations.views.reservations()` |
+| `/reservations/statistics/` | статистика: `annotate(Count(..., filter=Q(...)))` по предметам + сводный `aggregate` | `reservations.views.statistics()` |
+| `/reservations/<int:reservation_id>/` | карточка брони: предмет, дата, постановка, оформитель (`select_related`) | `reservations.views.reservation_detail()` |
 | любой неизвестный адрес | страница «404 — страница не найдена» | `homepage.views.page_not_found()` |
 
 Если предмет или бронирование с указанным идентификатором
-не найдены, страница возвращает код статуса 404.
+не найдены, `get_object_or_404()` возвращает ответ 404
+(собственная страница `404.html`).
 
-## База данных (ПР7)
+## База данных
 
-На ПР7 проект получил слой реляционного хранения: база
-SQLite `data/theatre_props.sqlite`, SQL-схема, скрипт
-переноса данных и набор SQL-запросов. Django ORM на этом
-этапе не используется — данные получает модуль sqlite3.
+Начиная с ПР9 Django работает с базой `db.sqlite3`, указанной
+в `DATABASES`: таблицы создаются миграциями из моделей,
+данные переносятся из базы ПР7 скриптом ORM-переноса.
+Исходная база ПР7 `data/theatre_props.sqlite` сохраняется
+как источник данных и не изменяется.
 
-### Структура базы данных
+### Модели Django (ПР9)
 
-| Таблица | Поля (тип) | Ключи |
+Модели описаны в приложениях `props` и `reservations`
+и соответствуют таблицам ПР7; структура базы управляется
+миграциями (`props/migrations/`, `reservations/migrations/`).
+
+| Модель | Поля | Связи и параметры |
 |---|---|---|
-| `locations` | id (INTEGER), name (TEXT NOT NULL) | id — PRIMARY KEY |
-| `productions` | id (INTEGER), title (TEXT NOT NULL), director (TEXT), premiere_date (TEXT) | id — PRIMARY KEY |
-| `employees` | id (INTEGER), full_name (TEXT NOT NULL), position (TEXT) | id — PRIMARY KEY |
-| `props` | id (INTEGER), inventory_number (TEXT NOT NULL UNIQUE), name, category, condition, status (TEXT NOT NULL), location_id (INTEGER), created_at (TEXT) | id — PRIMARY KEY; location_id — FOREIGN KEY -> locations.id |
-| `reservations` | id (INTEGER), prop_id, production_id (INTEGER NOT NULL), reserved_by_id (INTEGER), reservation_date, reserved_at (TEXT NOT NULL), is_cancelled (INTEGER NOT NULL DEFAULT 0) | id — PRIMARY KEY; prop_id -> props.id; production_id -> productions.id; reserved_by_id -> employees.id |
-| `movements` | id (INTEGER), prop_id, movement_type, purpose, moved_at (TEXT NOT NULL), location_id, employee_id (INTEGER) | id — PRIMARY KEY; prop_id -> props.id; location_id -> locations.id; employee_id -> employees.id |
+| `props.Location` | name | — |
+| `props.Prop` | inventory_number (unique), name, category, condition, status (choices, default «на складе»), created_at | `location` — FK на Location, `on_delete=PROTECT`, `related_name="props"`, null/blank (локация может быть не указана) |
+| `props.Movement` | movement_type, purpose, moved_at | `prop` — FK на Prop (PROTECT); `location`, `employee` — необязательные FK (PROTECT, null/blank) |
+| `reservations.Production` | title, director, premiere_date | — |
+| `reservations.Employee` | full_name, position | — |
+| `reservations.Reservation` | reservation_date (DateField), reserved_at (DateTimeField), is_cancelled (BooleanField, default False) | `prop`, `production` — FK (PROTECT); `reserved_by` — FK на Employee (PROTECT, null/blank); обратные связи: `prop.reservations`, `production.reservations`, `employee.reservations` |
 
-Смысловые правила, перенесённые из объектной модели ПР3:
+Методы моделей: `Prop.is_bookable()` (не утерян и не
+списан), `Prop.is_available_on(date)` (свободен на дату —
+отменённые брони не блокируют), `Reservation.cancel()`
+(`save(update_fields=["is_cancelled"])`). У всех моделей
+определены `__str__()`, `Meta.ordering` и русские
+`verbose_name`; модели зарегистрированы в админ-зоне
+(`/admin/`).
 
-* `props.status` — пять статусов предмета; значение по
-  умолчанию «на складе» (DEFAULT);
-* `props.inventory_number` UNIQUE — дубли инвентарных
-  номеров блокирует сама база;
-* `reservations.is_cancelled` хранится числом (0 — активна,
-  1 — отменена): отменённая бронь остаётся в истории и не
-  блокирует предмет;
-* даты — строки формата YYYY-MM-DD (допускают лексическое
-  сравнение и сортировку SQL), отметки времени — ISO-строки;
-* NULL допустим там, где смысл допускает отсутствие
-  значения: director, premiere_date, position, location_id
-  предмета, reserved_by_id брони, локация и сотрудник
-  записи журнала.
-
-### Файлы слоя данных
+### Перенос данных из базы ПР7
 
 | Файл | Назначение |
 |---|---|
-| `sql/schema.sql` | CREATE TABLE IF NOT EXISTS всех шести таблиц; повторный запуск безопасен |
+| `db/inspect_source_db.py` | инспекция исходной базы: таблицы, столбцы, счётчики (только чтение) |
+| `db/import_sqlite_to_orm.py` | перенос шести таблиц в базу Django: `update_or_create()` с сохранением идентификаторов, `transaction.atomic()`, преобразование ISO-строк в date/datetime |
+
+Перенос выполняется после миграций и безопасен при
+повторном запуске:
+
+```
+python manage.py migrate
+python db/import_sqlite_to_orm.py
+```
+
+Порядок переноса — по внешним ключам: справочники
+(локации, постановки, сотрудники), затем предметы, брони
+и журнал. Ожидаемые счётчики после переноса: 5 локаций,
+5 постановок, 3 сотрудника, 7 предметов, 4 брони, 5 записей
+журнала.
+
+### Предыдущая реализация (ПР7, сохранена)
+
+SQL-слой ПР7 сохранен в проекте как предыдущая реализация
+предметной области и используется для сверки результатов:
+
+| Файл | Назначение |
+|---|---|
+| `sql/schema.sql` | CREATE TABLE IF NOT EXISTS всех шести таблиц |
 | `sql/queries.sql` | 14 проверенных SQL-запросов с комментариями |
 | `db/database.py` | `get_connection()`: соединение sqlite3 + `PRAGMA foreign_keys = ON` |
-| `db/import_json.py` | перенос данных из data/*.json в таблицы: применяет sql/schema.sql, `executemany()`, параметры `?`, commit/rollback; запуск `python -m db.import_json` |
+| `db/import_json.py` | перенос data/*.json в data/theatre_props.sqlite: применяет схему, `executemany()`, параметры `?`, commit/rollback; запуск `python -m db.import_json` |
 
-Файл базы не коммитится (добавлен в .gitignore): база
-создаётся и заполняется одной командой — скрипт импорта
-сам применяет схему и переносит данные:
+Обе базы не коммитятся (`*.sqlite` в .gitignore):
+`data/theatre_props.sqlite` создаётся командой
+`python -m db.import_json` (повторный запуск безопасен),
+`db.sqlite3` — миграциями и скриптом переноса.
 
-```
-python -m db.import_json
-```
-
-Повторный запуск безопасен: перед импортом таблицы
-очищаются (от дочерних к справочникам — внешние ключи
-не нарушаются), а CREATE TABLE IF NOT EXISTS в
-sql/schema.sql пропускает уже существующие таблицы.
-
-### SQL-запросы проекта
+### SQL-запросы ПР7 (сохранены)
 
 `sql/queries.sql` содержит 14 запросов: выборки списков
 (реквизит, постановки), фильтрация WHERE — по статусу,
@@ -243,19 +262,40 @@ GROUP BY — предметы по статусам, брони по предм�
 HAVING — предметы с числом броней больше порогового;
 ORDER BY и LIMIT — последние записи журнала.
 
-### Получение данных в Django
+### Получение данных через Django ORM (ПР9)
 
-Представления выполняют запросы через
-`db.database.get_connection()` с
-`conn.row_factory = sqlite3.Row` и обращаются к полям
-результата по именам (в шаблоне — `{{ prop.name }}`).
-Значения от пользователя передаются только параметрами
-`?` — параметризованный запрос не допускает подстановки
-данных в текст SQL. Данные на страницах списка реквизита,
-активных броней, поиска свободного реквизита, журнала
-перемещений и статистики берутся из SQLite; JSON-хранилище
-сохранено: карточки предмета и брони (ПР5–ПР6) работают
-на объектной модели ПР3, консольная версия не изменена.
+Представления получают данные только средствами ORM.
+Основные выражения проекта (файлы `props/views.py`
+и `reservations/views.py`):
+
+| Приём | Где используется |
+|---|---|
+| `Prop.objects.all()` / `order_by("name")` | список реквизита |
+| `filter(Q(name__icontains=...) | Q(inventory_number__icontains=...))` | поиск на списке реквизита (`?q=`) |
+| `Prop.objects.select_related("location")` + `get_object_or_404(pk=...)` | карточка предмета |
+| `prop.is_available_on(date)` — обратная связь `prop.reservations.filter(...).exists()` | свободность на сегодня |
+| `filter(reservation_date__gte=today).order_by("reservation_date", "id").first()` | ближайшая бронь на карточке |
+| `Reservation.objects.filter(reservation_date=d, is_cancelled=False).values_list("prop_id", flat=True)` | подзапрос занятых предметов |
+| `Prop.objects.exclude(pk__in=busy_ids).exclude(status__in=[...])` | поиск свободного реквизита на дату |
+| `Movement.objects.select_related("prop", "location", "employee").order_by("-moved_at", "-id")` | журнал перемещений |
+| `Reservation.objects.filter(is_cancelled=False)` | активные брони |
+| `filter(reservation_date=d)`, `filter(prop_id=...)`, `filter(production_id=...)` | фильтры списка броней (GET-параметры) |
+| `annotate(prop_name=F("prop__name"), production_title=F("production__title"))` + `values(...)` | названия связанных моделей в списке броней |
+| `order_by(sort_fields.get(sort, "reservation_date"), "id")` | сортировка по разрешённому полю |
+| `Paginator(queryset, 5)` + `get_page(request.GET.get("page"))` | пагинация списка броней |
+| `Reservation.objects.select_related("prop", "production", "reserved_by")` | карточка брони |
+| `Prop.objects.annotate(reservations_count=Count("reservations", filter=Q(reservations__is_cancelled=False)))` + `values(...)` | статистика по предметам (аналог LEFT JOIN + GROUP BY) |
+| `Reservation.objects.filter(is_cancelled=False).aggregate(total=Count("id"))` | сводный показатель статистики |
+
+Некорректные параметры запроса обрабатываются: несуществующие
+идентификаторы — `get_object_or_404()` (404), неверная дата —
+сообщение «Укажите корректную дату», некорректный номер
+страницы — `get_page()` возвращает первую страницу,
+пустые результаты — блоки `{% empty %}` шаблонов.
+Фильтрация по внешним ключам выполняется без ручного
+JOIN; пользовательские значения не подставляются
+в `order_by()` напрямую — только через словарь
+допустимых полей.
 
 ## Структура проекта
 
@@ -265,10 +305,12 @@ ORDER BY и LIMIT — последние записи журнала.
 | theaterprops/ | пакет настроек Django-проекта (settings, urls, asgi, wsgi) |
 | templates/ | шаблоны уровня проекта: base.html, 404.html, includes/navigation.html |
 | homepage/ | Django-приложение: главная страница и 404 (шаблоны, static) |
-| props/ | Django-приложение: страницы реквизита (шаблоны) |
-| reservations/ | Django-приложение: страницы бронирований (шаблоны) |
-| sql/ | SQL-файлы: schema.sql (схема БД), queries.sql (запросы проекта) |
-| db/ | Пакет работы с БД: database.py (подключение), import_json.py (импорт JSON) |
+| props/ | Django-приложение: модели Location, Prop, Movement + страницы реквизита |
+| props/migrations/ | миграции моделей props (структура таблиц) |
+| reservations/ | Django-приложение: модели Production, Employee, Reservation + страницы броней |
+| reservations/migrations/ | миграции моделей reservations |
+| sql/ | SQL-файлы ПР7 (сохранены): schema.sql, queries.sql |
+| db/ | database.py и import_json.py (ПР7, сохранены); inspect_source_db.py и import_sqlite_to_orm.py (перенос в базу Django, ПР9) |
 | main.py | Точка запуска консольной версии: меню и диалоги |
 | models/ | Пакет классов предметной области |
 | models/props.py | Класс Prop + функции каталога |
@@ -282,17 +324,18 @@ ORDER BY и LIMIT — последние записи журнала.
 | inventory.py | Инвентаризация и отчёты |
 | stats.py | Статистика каталога |
 | conftest.py | Конфигурация pytest |
+| pytest.ini | Настройки pytest-django (DJANGO_SETTINGS_MODULE) |
 | setup.cfg | Настройки flake8 |
-| requirements.txt | Django 5.2, pytest, flake8 |
-| data/ | JSON-данные приложения и база data/theatre_props.sqlite (создаётся скриптами, gitignored) |
+| requirements.txt | Django 5.2, pytest, pytest-django, flake8 |
+| data/ | JSON-данные приложения, база ПР7 data/theatre_props.sqlite и её резервная копия (создаются скриптами, gitignored) |
 | reports/ | Отчёты инвентаризаций (gitignored) |
-| tests/ | Автоматические тесты pytest (126 тестов) |
+| tests/ | Автоматические тесты pytest (169 тестов: предметная модель ПР3 + ORM и страницы ПР9) |
 
 ## Формат хранения данных
 
-Основное хранилище с ПР7 — реляционная база
-`data/theatre_props.sqlite` (см. раздел «База данных»).
-Исходные данные ПР1–ПР6 сохраняются в JSON-файлах каталога
+Основное хранилище с ПР9 — база Django `db.sqlite3`
+(см. раздел «База данных»): модели, миграции и перенос
+из базы ПР7. Исходные данные ПР1–ПР6 сохраняются в JSON-файлах каталога
 `data/`: `props.json`, `locations.json`, `employees.json`,
 `movements.json`, `reservations.json`, `productions.json`.
 Записи содержат идентификаторы связанных объектов (`prop_id`,
@@ -303,19 +346,20 @@ ORDER BY и LIMIT — последние записи журнала.
 При запуске консольной версии записи преобразуются в объекты
 с восстановлением ссылок; битая ссылка или пропущенное поле
 прерывают запуск с понятным сообщением. После изменений
-JSON-данных перенос в базу повторяется скриптом
-`python -m db.import_json` — скрипт сам очищает таблицы
-и применяет схему, повторный запуск безопасен.
+JSON-данных обновление обеих баз повторяется двумя
+командами: `python -m db.import_json` (база ПР7) и
+`python db/import_sqlite_to_orm.py` (база Django) —
+оба скрипта безопасны при повторном запуске.
 
 ## Требования
 
 * Python 3.10+;
-* Django 5.2 — веб-фреймворк;
+* Django 5.2 — веб-фреймворк и ORM;
 * Django Template Language — шаблоны страниц;
 * HTML5, CSS3 (собственный style.css) и Bootstrap 5.3 —
   оформление веб-страниц;
 * JavaScript (main.js) — небольшое клиентское поведение;
-* pytest, flake8.
+* pytest, pytest-django, flake8.
 
 Установка зависимостей:
 
@@ -325,10 +369,19 @@ pip install -r requirements.txt
 
 ## Запуск приложения
 
+Подготовка базы (первый запуск и после изменений
+JSON-данных):
+
+```
+pip install -r requirements.txt
+python -m db.import_json            # база ПР7 из data/*.json (источник)
+python manage.py migrate            # таблицы Django в db.sqlite3
+python db/import_sqlite_to_orm.py   # перенос данных ПР7 в базу Django
+```
+
 Веб-версия (Django):
 
 ```
-python manage.py migrate
 python manage.py runserver
 ```
 
@@ -338,7 +391,11 @@ python manage.py runserver
 http://127.0.0.1:8000/
 ```
 
-Консольная версия (сохранена с ПР3):
+Админ-зона: `/admin/` (создание суперпользователя —
+`python manage.py createsuperuser`).
+
+Консольная версия (сохранена с ПР3, работает на
+JSON-данных):
 
 ```
 python main.py
@@ -377,7 +434,16 @@ flake8
    броней, поиска свободного реквизита, журнала перемещений
    и статистики получают данные из SQLite (sqlite3.Row,
    параметризованные запросы ?).
-   Далее: перенос сущностей в Django ORM, формы и
-   POST-запросы (создание/отмена броней, выдача),
-   пользователи и аутентификация, API.
+   ПР9 выполнен: переход на Django ORM — модели шести
+   сущностей в приложениях props и reservations
+   (ForeignKey, on_delete=PROTECT, related_name),
+   миграции, перенос данных из базы ПР7 скриптом
+   db/import_sqlite_to_orm.py, представления переведены
+   на ORM; добавлены поиск реквизита (?q=), фильтрация
+   броней (?date=, ?prop=, ?production=), сортировка
+   (?sort= по словарю допустимых полей) и пагинация
+   списка броней (Paginator, 5 на страницу, {% querystring %});
+   регистрация приложений в INSTALLED_APPS и админ-зона.
+   Далее: формы и POST-запросы (создание/отмена броней,
+   выдача), пользователи и аутентификация, API.
 4. **Этап 4:** контейнеризация и CI/CD.
