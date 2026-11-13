@@ -1,13 +1,20 @@
-{# Статус бронирования: по состоянию is_cancelled объекта. #}
+{# Статус бронирования: по полю status объекта. #}
 {# Один и тот же фрагмент используется в списке и на карточке. #}
-{% if reservation.is_cancelled %}
+{# В списке элемент — словарь из values(), поэтому сравнивается #}
+{# строковое значение статуса, а не get_status_display. #}
+{% if reservation.status == "active" %}
+<span class="badge bg-success reservation-status
+              reservation-status-active">
+    активна
+</span>
+{% elif reservation.status == "cancelled" %}
 <span class="badge bg-secondary reservation-status
               reservation-status-cancelled">
     отменена
 </span>
 {% else %}
-<span class="badge bg-success reservation-status
-              reservation-status-active">
-    активна
+<span class="badge bg-info text-dark reservation-status
+              reservation-status-completed">
+    завершена
 </span>
 {% endif %}

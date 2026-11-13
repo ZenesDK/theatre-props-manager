@@ -62,8 +62,51 @@ class Employee(models.Model):
         return self.full_name
 
 
+class ReservationQuerySet(models.QuerySet):
+    """Набор запросов к бронированиям по их статусам.
+
+    Каждый метод возвращает уточнённый QuerySet и допускает
+    цепочки вида Reservation.objects.active().for_date(...).
+    objects.all() при этом по-прежнему возвращает все записи,
+    включая отменённые: фильтр не спрятан в get_queryset().
+    """
+
+    def active(self):
+        """Только активные бронирования."""
+        return self.filter(status=self.model.Status.ACTIVE)
+
+    def cancelled(self):
+        """Только отменённые бронирования."""
+        return self.filter(status=self.model.Status.CANCELLED)
+
+    def completed(self):
+        """Только завершённые бронирования."""
+        return self.filter(status=self.model.Status.COMPLETED)
+
+    def for_date(self, selected_date):
+        """Бронирования на указанную дату."""
+        return self.filter(reservation_date=selected_date)
+
+
+class ReservationManager(
+    models.Manager.from_queryset(ReservationQuerySet)
+):
+    """Менеджер бронирований с методами по статусам.
+
+    Связанные менеджеры (prop.reservations и т.п.) наследуют
+    методы QuerySet: prop.reservations.active() работает так же.
+    """
+
+
 class Reservation(models.Model):
     """Бронирование предмета под постановку на дату."""
+
+    class Status(models.TextChoices):
+        """Статусы жизненного цикла бронирования."""
+
+        ACTIVE = "active", "Активно"
+        CANCELLED = "cancelled", "Отменено"
+        COMPLETED = "completed", "Завершено"
 
     prop = models.ForeignKey(
         "props.Prop",
@@ -94,10 +137,17 @@ class Reservation(models.Model):
     reserved_at = models.DateTimeField(
         "Время оформления",
     )
-    is_cancelled = models.BooleanField(
-        "Бронирование отменено",
-        default=False,
+    status = models.CharField(
+        "Статус бронирования",
+        max_length=12,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+        help_text=(
+            "Жизненный цикл брони: активно, отменено, завершено."
+        ),
     )
+
+    objects = ReservationManager()
 
     class Meta:
         ordering = ["reservation_date", "id"]
@@ -106,8 +156,10 @@ class Reservation(models.Model):
 
     def __str__(self) -> str:
         """Вернуть представление брони со статусом."""
-        if self.is_cancelled:
+        if self.status == self.Status.CANCELLED:
             status = "ОТМЕНЕНО"
+        elif self.status == self.Status.COMPLETED:
+            status = "завершено"
         else:
             status = "активно"
         return (
@@ -117,5 +169,5 @@ class Reservation(models.Model):
 
     def cancel(self) -> None:
         """Отменить бронирование, сохранив запись в истории."""
-        self.is_cancelled = True
-        self.save(update_fields=["is_cancelled"])
+        self.status = self.Status.CANCELLED
+        self.save(update_fields=["status"])

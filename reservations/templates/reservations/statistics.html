@@ -8,8 +8,11 @@
 <h1>Статистика бронирований</h1>
 <p class="text-muted">
     Количество активных броней по каждому предмету,
-    включая предметы без броней. Всего активных броней:
-    {{ total_active }}
+    включая предметы без броней.
+    Всего броней: {{ stats.total_reservations }},
+    активных: {{ stats.active_reservations }},
+    отменённых: {{ stats.cancelled_reservations }},
+    завершённых: {{ stats.completed_reservations }}.
 </p>
 
 <ul class="list-group">

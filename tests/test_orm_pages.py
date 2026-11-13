@@ -92,7 +92,7 @@ class OrmDataMixin:
             production=cls.other_production,
             reservation_date=datetime.date(2030, 5, 2),
             reserved_at=datetime.datetime(2026, 9, 20, 11, 0, 0),
-            is_cancelled=True,
+            status=Reservation.Status.CANCELLED,
         )
         cls.movement = Movement.objects.create(
             prop=cls.prop,
@@ -139,7 +139,58 @@ class OrmModelTests(OrmDataMixin, TestCase):
     def test_cancel_method_saves_state(self):
         self.reservation.cancel()
         self.reservation.refresh_from_db()
-        self.assertTrue(self.reservation.is_cancelled)
+        self.assertEqual(
+            self.reservation.status,
+            Reservation.Status.CANCELLED,
+        )
+
+    def test_default_status_is_active(self):
+        # Бронь создана в данных без явного статуса:
+        # по умолчанию применяется ACTIVE.
+        self.assertEqual(
+            self.reservation.status,
+            Reservation.Status.ACTIVE,
+        )
+
+    def test_manager_status_filters(self):
+        # active/cancelled/completed возвращают только свои
+        # записи; сумма статусов равна общему числу броней.
+        total = Reservation.objects.count()
+        active = Reservation.objects.active().count()
+        cancelled = Reservation.objects.cancelled().count()
+        completed = Reservation.objects.completed().count()
+        self.assertEqual(active + cancelled + completed, total)
+        self.assertGreaterEqual(active, 1)
+        self.assertGreaterEqual(cancelled, 1)
+
+    def test_manager_for_date_and_chaining(self):
+        selected = datetime.date(2030, 5, 1)
+        found = Reservation.objects.active().for_date(selected)
+        self.assertEqual(found.count(), 1)
+        self.assertEqual(
+            found.first().prop.name,
+            "Кубок",
+        )
+        # На дату отменённой брони active() не находит записей
+        # в связке с предметом без других активных броней.
+        empty_date = datetime.date(2030, 5, 2)
+        cancelled_only = Reservation.objects.for_date(
+            empty_date,
+        )
+        self.assertEqual(
+            cancelled_only.first().status,
+            Reservation.Status.CANCELLED,
+        )
+
+    def test_related_manager_has_query_methods(self):
+        # Связанный менеджер наследует методы QuerySet:
+        # prop.reservations.active() работает так же.
+        active_dates = [
+            item.reservation_date
+            for item in self.prop.reservations.active()
+        ]
+        self.assertIn(datetime.date(2030, 5, 1), active_dates)
+        self.assertNotIn(datetime.date(2030, 5, 2), active_dates)
 
     def test_forward_relations(self):
         self.assertEqual(self.reservation.prop.name, "Кубок")
@@ -377,7 +428,12 @@ class ReservationsPageTests(OrmDataMixin, TestCase):
     def test_statistics(self):
         response = self.client.get("/reservations/statistics/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["total_active"], 2)
+        stats = response.context["stats"]
+        # Всего 3 брони: 2 активные, 1 отменённая, 0 завершённых.
+        self.assertEqual(stats["total_reservations"], 3)
+        self.assertEqual(stats["active_reservations"], 2)
+        self.assertEqual(stats["cancelled_reservations"], 1)
+        self.assertEqual(stats["completed_reservations"], 0)
         counts = {
             item["prop_name"]: item["reservations_count"]
             for item in response.context["statistics"]

@@ -112,14 +112,15 @@ class Prop(models.Model):
     def is_available_on(self, booking_date) -> bool:
         """Предмет свободен на дату: бронируется и без активной брони.
 
-        Отменённые бронирования предмет не блокируют —
-        они остаются в истории, но не мешают новым броням.
+        Отменённые и завершённые бронирования предмет не
+        блокируют — они остаются в истории, но не мешают
+        новым броням. Связанный менеджер prop.reservations
+        наследует методы QuerySet, поэтому доступен active().
         """
         if not self.is_bookable():
             return False
-        active = self.reservations.filter(
+        active = self.reservations.active().filter(
             reservation_date=booking_date,
-            is_cancelled=False,
         )
         return not active.exists()
 

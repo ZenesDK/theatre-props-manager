@@ -28,7 +28,7 @@ class ReservationInline(admin.TabularInline):
         "production",
         "reservation_date",
         "reserved_by",
-        "is_cancelled",
+        "status",
     )
     extra = 0
     can_delete = False
@@ -119,7 +119,9 @@ class PropAdmin(admin.ModelAdmin):
         return queryset.annotate(
             active_reservations=Count(
                 "reservations",
-                filter=Q(reservations__is_cancelled=False),
+                filter=Q(
+                    reservations__status=Reservation.Status.ACTIVE
+                ),
             ),
         )
 

@@ -35,7 +35,7 @@ class ProductionReservationInline(ReservationInline):
         "prop",
         "reservation_date",
         "reserved_by",
-        "is_cancelled",
+        "status",
     )
     verbose_name_plural = "Бронирования под постановку"
 
@@ -48,7 +48,7 @@ class EmployeeReservationInline(ReservationInline):
         "prop",
         "production",
         "reservation_date",
-        "is_cancelled",
+        "status",
     )
     verbose_name_plural = "Оформленные брони"
 
@@ -107,11 +107,11 @@ class ReservationAdmin(admin.ModelAdmin):
         "reserved_by",
         "prop_status",
         "reservation_date",
-        "is_cancelled",
+        "status",
     )
     list_display_links = ("id",)
     search_fields = ("prop__name", "production__title")
-    list_filter = ("reservation_date", "is_cancelled")
+    list_filter = ("reservation_date", "status")
     date_hierarchy = "reservation_date"
     ordering = ("-reservation_date", "-id")
     list_per_page = 20
@@ -144,7 +144,9 @@ class ReservationAdmin(admin.ModelAdmin):
     @admin.action(description="Вернуть в активные")
     def restore_selected(self, request, queryset) -> None:
         """Вернуть брони в активные одним запросом update()."""
-        updated = queryset.update(is_cancelled=False)
+        updated = queryset.update(
+            status=Reservation.Status.ACTIVE,
+        )
         self.message_user(
             request,
             f"Возвращено бронирований: {updated}.",

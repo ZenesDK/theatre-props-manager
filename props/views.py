@@ -51,9 +51,9 @@ def prop_detail(request: HttpRequest, prop_id: int) -> HttpResponse:
     today = date.today()
     available = prop.is_available_on(today)
     upcoming = (
-        Reservation.objects.filter(
+        Reservation.objects.active()
+        .filter(
             prop=prop,
-            is_cancelled=False,
             reservation_date__gte=today,
         )
         .order_by("reservation_date", "id")
@@ -73,9 +73,9 @@ def available(request: HttpRequest) -> HttpResponse:
     Дата приходит из формы параметром GET ?date=ГГГГ-ММ-ДД.
     Свободен предмет, у которого нет активной брони на дату
     (exclude по подзапросу) и который не утерян и не списан
-    (exclude по статусу). Отменённые брони не блокируют.
-    Если дата не выбрана, запрос не выполняется: страница
-    показывает только форму поиска.
+    (exclude по статусу). Отменённые и завершённые брони
+    не блокируют. Если дата не выбрана, запрос не выполняется:
+    страница показывает только форму поиска.
     """
     search_date = request.GET.get("date", "").strip()
     props_list = []
@@ -89,9 +89,8 @@ def available(request: HttpRequest) -> HttpResponse:
         except ValueError:
             error = "Укажите корректную дату."
         else:
-            busy_ids = Reservation.objects.filter(
+            busy_ids = Reservation.objects.active().filter(
                 reservation_date=selected_date,
-                is_cancelled=False,
             ).values_list("prop_id", flat=True)
             props_list = (
                 Prop.objects.exclude(pk__in=busy_ids)

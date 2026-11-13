@@ -25,7 +25,8 @@ from reservations.models import Production, Reservation
 def reservations(request: HttpRequest) -> HttpResponse:
     """Активные брони из ORM с фильтрацией и сортировкой.
 
-    Параметры GET:
+    Активные брони выбираются методом active() пользовательского
+    менеджера: только записи со статусом ACTIVE. Параметры GET:
     - date=ГГГГ-ММ-ДД — только брони на эту дату;
     - prop=идентификатор — брони конкретного предмета
       (фильтр по внешнему ключу prop_id);
@@ -44,9 +45,7 @@ def reservations(request: HttpRequest) -> HttpResponse:
     sort = request.GET.get("sort", "date")
     error = None
 
-    reservations_list = Reservation.objects.filter(
-        is_cancelled=False,
-    )
+    reservations_list = Reservation.objects.active()
 
     if search_date:
         try:
@@ -81,7 +80,7 @@ def reservations(request: HttpRequest) -> HttpResponse:
             "reservation_date",
             "prop_name",
             "production_title",
-            "is_cancelled",
+            "status",
         )
     )
 
@@ -147,19 +146,23 @@ def reservation_detail(
 
 
 def statistics(request: HttpRequest) -> HttpResponse:
-    """Статистика: активные брони по каждому предмету.
+    """Статистика: брони по предметам и по статусам.
 
     Запрос строится от модели Prop — предмет без броней
     остаётся в результате со значением 0 (аналог LEFT JOIN).
     Условие внутри Count(..., filter=Q(...)) учитывает только
     активные брони, не сужая исходный набор предметов.
+    Aggregate сводит по всей выборке число броней каждого
+    статуса: total, active, cancelled и completed.
     """
     statistics_data = (
         Prop.objects
         .annotate(
             reservations_count=Count(
                 "reservations",
-                filter=Q(reservations__is_cancelled=False),
+                filter=Q(
+                    reservations__status=Reservation.Status.ACTIVE
+                ),
             ),
             prop_name=F("name"),
         )
@@ -169,12 +172,24 @@ def statistics(request: HttpRequest) -> HttpResponse:
         )
         .order_by("-reservations_count", "prop_name")
     )
-    total = Reservation.objects.filter(
-        is_cancelled=False,
-    ).aggregate(total=Count("id"))["total"]
+    stats = Reservation.objects.aggregate(
+        total_reservations=Count("id"),
+        active_reservations=Count(
+            "id",
+            filter=Q(status=Reservation.Status.ACTIVE),
+        ),
+        cancelled_reservations=Count(
+            "id",
+            filter=Q(status=Reservation.Status.CANCELLED),
+        ),
+        completed_reservations=Count(
+            "id",
+            filter=Q(status=Reservation.Status.COMPLETED),
+        ),
+    )
     context = {
         "statistics": statistics_data,
-        "total_active": total,
+        "stats": stats,
     }
     return render(
         request,

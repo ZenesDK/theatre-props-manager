@@ -129,7 +129,13 @@ def transfer_props(connection: sqlite3.Connection) -> None:
 
 
 def transfer_reservations(connection: sqlite3.Connection) -> None:
-    """Перенести брони: даты в DateField, флаг — в BooleanField."""
+    """Перенести брони: признак отмены ПР7 — в статус (ПР10).
+
+    В исходной базе отменённость хранится булевым полем
+    is_cancelled, в Django-модели — полем status со значениями
+    TextChoices: активная бронь получает ACTIVE, отменённая —
+    CANCELLED.
+    """
     rows = connection.execute(
         """
         SELECT id, prop_id, production_id, reserved_by_id,
@@ -139,6 +145,11 @@ def transfer_reservations(connection: sqlite3.Connection) -> None:
         """
     ).fetchall()
     for row in rows:
+        status = (
+            Reservation.Status.CANCELLED
+            if row["is_cancelled"]
+            else Reservation.Status.ACTIVE
+        )
         Reservation.objects.update_or_create(
             pk=row["id"],
             defaults={
@@ -149,7 +160,7 @@ def transfer_reservations(connection: sqlite3.Connection) -> None:
                     row["reservation_date"]
                 ),
                 "reserved_at": optional_datetime(row["reserved_at"]),
-                "is_cancelled": bool(row["is_cancelled"]),
+                "status": status,
             },
         )
 
