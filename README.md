@@ -197,19 +197,28 @@ Bootstrap 5.3 сохранён для базовой вёрстки; собст�
 | Модель | Поля | Связи и параметры |
 |---|---|---|
 | `props.Location` | name | — |
-| `props.Prop` | inventory_number (unique), name, category, condition, status (choices, default «на складе»), created_at | `location` — FK на Location, `on_delete=PROTECT`, `related_name="props"`, null/blank (локация может быть не указана) |
+| `props.Prop` | inventory_number (unique), name, category, condition (help_text), status (choices, default «на складе», help_text), created_at, slug (unique, editable=False), bookable (GeneratedField, db_persist) | `location` — FK на Location, `on_delete=PROTECT`, `related_name="props"`, null/blank (локация может быть не указана) |
 | `props.Movement` | movement_type, purpose, moved_at | `prop` — FK на Prop (PROTECT); `location`, `employee` — необязательные FK (PROTECT, null/blank) |
 | `reservations.Production` | title, director, premiere_date | — |
 | `reservations.Employee` | full_name, position | — |
-| `reservations.Reservation` | reservation_date (DateField), reserved_at (DateTimeField), is_cancelled (BooleanField, default False) | `prop`, `production` — FK (PROTECT); `reserved_by` — FK на Employee (PROTECT, null/blank); обратные связи: `prop.reservations`, `production.reservations`, `employee.reservations` |
+| `reservations.Reservation` | reservation_date (DateField, help_text), reserved_at (DateTimeField), status (TextChoices ACTIVE/CANCELLED/COMPLETED, default ACTIVE) | `prop`, `production` — FK (PROTECT); `reserved_by` — FK на Employee (PROTECT, null/blank); обратные связи: `prop.reservations`, `production.reservations`, `employee.reservations` |
 
 Методы моделей: `Prop.is_bookable()` (не утерян и не
 списан), `Prop.is_available_on(date)` (свободен на дату —
-отменённые брони не блокируют), `Reservation.cancel()`
-(`save(update_fields=["is_cancelled"])`). У всех моделей
-определены `__str__()`, `Meta.ordering` и русские
-`verbose_name`; модели зарегистрированы в админ-зоне
-(`/admin/`).
+отменённые и завершённые брони не блокируют),
+`Prop.save()` (формирует slug новому предмету),
+`Prop.get_absolute_url()` (адрес страницы по slug),
+`Reservation.cancel()` (записывает статус CANCELLED).
+У `Reservation` определён набор запросов
+`ReservationQuerySet` — `active()`, `cancelled()`,
+`completed()`, `for_date()` — и менеджер
+`ReservationManager` (`Manager.from_queryset`); связанные
+менеджеры наследуют методы QuerySet, поэтому работает
+`prop.reservations.active()`. Вычисляемое поле
+`Prop.bookable` (GeneratedField, db_persist=True)
+вычисляется СУБД по статусу. У всех моделей определены
+`__str__()`, `Meta.ordering` и русские `verbose_name`;
+модели зарегистрированы в админ-зоне (`/admin/`).
 
 ### Перенос данных из базы ПР7
 
@@ -272,20 +281,20 @@ ORDER BY и LIMIT — последние записи журнала.
 |---|---|
 | `Prop.objects.all()` / `order_by("name")` | список реквизита |
 | `filter(Q(name__icontains=...) | Q(inventory_number__icontains=...))` | поиск на списке реквизита (`?q=`) |
-| `Prop.objects.select_related("location")` + `get_object_or_404(pk=...)` | карточка предмета |
-| `prop.is_available_on(date)` — обратная связь `prop.reservations.filter(...).exists()` | свободность на сегодня |
+| `Prop.objects.select_related("location")` + `get_object_or_404(slug=...)` | карточка предмета по URL-идентификатору |
+| `prop.is_available_on(date)` — обратная связь `prop.reservations.active().filter(...).exists()` | свободность на сегодня |
 | `filter(reservation_date__gte=today).order_by("reservation_date", "id").first()` | ближайшая бронь на карточке |
-| `Reservation.objects.filter(reservation_date=d, is_cancelled=False).values_list("prop_id", flat=True)` | подзапрос занятых предметов |
+| `Reservation.objects.active().filter(reservation_date=d).values_list("prop_id", flat=True)` | подзапрос занятых предметов |
 | `Prop.objects.exclude(pk__in=busy_ids).exclude(status__in=[...])` | поиск свободного реквизита на дату |
 | `Movement.objects.select_related("prop", "location", "employee").order_by("-moved_at", "-id")` | журнал перемещений |
-| `Reservation.objects.filter(is_cancelled=False)` | активные брони |
+| `Reservation.objects.active()` | активные брони (метод менеджера: только статус ACTIVE) |
 | `filter(reservation_date=d)`, `filter(prop_id=...)`, `filter(production_id=...)` | фильтры списка броней (GET-параметры) |
 | `annotate(prop_name=F("prop__name"), production_title=F("production__title"))` + `values(...)` | названия связанных моделей в списке броней |
 | `order_by(sort_fields.get(sort, "reservation_date"), "id")` | сортировка по разрешённому полю |
 | `Paginator(queryset, 5)` + `get_page(request.GET.get("page"))` | пагинация списка броней |
 | `Reservation.objects.select_related("prop", "production", "reserved_by")` | карточка брони |
-| `Prop.objects.annotate(reservations_count=Count("reservations", filter=Q(reservations__is_cancelled=False)))` + `values(...)` | статистика по предметам (аналог LEFT JOIN + GROUP BY) |
-| `Reservation.objects.filter(is_cancelled=False).aggregate(total=Count("id"))` | сводный показатель статистики |
+| `Prop.objects.annotate(reservations_count=Count("reservations", filter=Q(reservations__status=Reservation.Status.ACTIVE)))` + `values(...)` | статистика по предметам (аналог LEFT JOIN + GROUP BY) |
+| `Reservation.objects.aggregate(total_reservations=Count("id"), active/cancelled/completed=Count("id", filter=Q(status=...)))` | сводная статистика по статусам |
 
 Некорректные параметры запроса обрабатываются: несуществующие
 идентификаторы — `get_object_or_404()` (404), неверная дата —
@@ -297,6 +306,67 @@ JOIN; пользовательские значения не подставля�
 в `order_by()` напрямую — только через словарь
 допустимых полей.
 
+## Административная панель и данные через ORM (ПР10)
+
+### Админ-зона
+
+Все шесть моделей зарегистрированы по одному разу
+(@admin.register + классы ModelAdmin). Для каждой настроены
+list_display, list_display_links, search_fields,
+list_filter, ordering, list_per_page, readonly_fields;
+список броней и журнал используют list_select_related
+(связанные объекты одним запросом вместо N+1), у броней
+настроены date_hierarchy и autocomplete_fields.
+
+| Класс | Особенности |
+|---|---|
+| `PropAdmin` | list_editable (condition редактируется в списке); активные брони считаются аннотацией `Count("reservations", filter=Q(...))` в `get_queryset()` — один SQL-запрос на весь список; столбец-ссылка на страницу предмета через `get_absolute_url()` |
+| `ReservationAdmin` | поиск по связанным полям (`prop__name`, `production__title`); столбец статуса предмета `@admin.display`; массовые действия «Отменить выбранные брони» (метод `cancel()` модели) и «Вернуть в активные» (один `queryset.update()`), сообщения `message_user` |
+| карточки предметов, локаций, постановок, сотрудников | TabularInline: брони и перемещения на карточке предмета, предметы и перемещения локации, брони под постановку, брони и перемещения сотрудника; `extra=0`, `can_delete=False` |
+
+Локализация: `AppConfig.verbose_name` («Реквизит»,
+«Бронирования») указаны явно в INSTALLED_APPS;
+поля получили help_text (миграции метаданных);
+`LANGUAGE_CODE = 'ru-ru'`, `TIME_ZONE = 'Europe/Moscow'`.
+Для входа в панель: `python manage.py createsuperuser`
+(учётная запись Django — не модель Employee предметной
+области).
+
+### Статусы бронирований (TextChoices)
+
+Булево поле `is_cancelled` заменено полем `status`
+(`models.TextChoices`: ACTIVE, CANCELLED, COMPLETED).
+Три миграции по порядку методички: схема добавляет поле,
+миграция данных переносит значения из is_cancelled,
+затем старое поле удаляется. Список броней показывает
+только активные (`Reservation.objects.active()`);
+доступность предмета на дату учитывает только активные
+брони — отменённые и завершённые не блокируют;
+статистика считает броней каждого статуса.
+
+### Slug, get_absolute_url и вычисляемое поле
+
+Страница предмета открывается по URL-идентификатору:
+`/props/kandeliabr-bronzovyi-1/`. Slug формируется
+моделью (`save()`) транслитерацией названия (Unidecode)
+с суффиксом первичного ключа — предметы с одинаковыми
+названиями получают уникальные адреса. Миграции: добавление
+поля (blank), заполнение существующих записей, включение
+unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
+маршрут — `<slug:slug>/`. Поле `bookable`
+(GeneratedField, db_persist=True) вычисляется базой данных
+по статусу предмета и не редактируется вручную.
+
+### Контекстный процессор и Django Debug Toolbar
+
+`props/context_processors.py` передаёт во все шаблоны
+`site_name` и `props_count`; в навигации отображается
+счётчик предметов. Django Debug Toolbar подключена
+(пакет `django-debug-toolbar`, приложение и middleware,
+маршрут `__debug__/` только при DEBUG, INTERNAL_IPS) —
+на страницах анализируются SQL-запросы ORM,
+проверяется отсутствие N+1.
+
 ## Структура проекта
 
 | Файл / каталог | Назначение |
@@ -306,7 +376,8 @@ JOIN; пользовательские значения не подставля�
 | templates/ | шаблоны уровня проекта: base.html, 404.html, includes/navigation.html |
 | homepage/ | Django-приложение: главная страница и 404 (шаблоны, static) |
 | props/ | Django-приложение: модели Location, Prop, Movement + страницы реквизита |
-| props/migrations/ | миграции моделей props (структура таблиц) |
+| props/migrations/ | миграции моделей props (структура таблиц, slug, GeneratedField) |
+| props/context_processors.py | контекстный процессор: site_name и props_count во всех шаблонах (ПР10) |
 | reservations/ | Django-приложение: модели Production, Employee, Reservation + страницы броней |
 | reservations/migrations/ | миграции моделей reservations |
 | sql/ | SQL-файлы ПР7 (сохранены): schema.sql, queries.sql |
@@ -326,10 +397,10 @@ JOIN; пользовательские значения не подставля�
 | conftest.py | Конфигурация pytest |
 | pytest.ini | Настройки pytest-django (DJANGO_SETTINGS_MODULE) |
 | setup.cfg | Настройки flake8 |
-| requirements.txt | Django 5.2, pytest, pytest-django, flake8 |
+| requirements.txt | Django 5.2, Unidecode, django-debug-toolbar, pytest, pytest-django, flake8 |
 | data/ | JSON-данные приложения, база ПР7 data/theatre_props.sqlite и её резервная копия (создаются скриптами, gitignored) |
 | reports/ | Отчёты инвентаризаций (gitignored) |
-| tests/ | Автоматические тесты pytest (169 тестов: предметная модель ПР3 + ORM и страницы ПР9) |
+| tests/ | Автоматические тесты pytest (178 тестов: предметная модель ПР3 + ORM, страницы и админ-элементы ПР10) |
 
 ## Формат хранения данных
 
@@ -340,7 +411,9 @@ JOIN; пользовательские значения не подставля�
 `movements.json`, `reservations.json`, `productions.json`.
 Записи содержат идентификаторы связанных объектов (`prop_id`,
 `location_id`, `reserved_by_id` и т.д.); даты — в ISO-формате;
-у бронирований хранятся состояние `is_cancelled` и оформитель
+у бронирований хранятся состояние `is_cancelled`
+(при переносе в базу Django преобразуется в статус
+`status`: active/cancelled) и оформитель
 `reserved_by_id`. Журнал перемещений ведёт события шести типов:
 выдача, возврат, утеря, списание, в ремонт, из ремонта.
 При запуске консольной версии записи преобразуются в объекты
@@ -356,6 +429,9 @@ JSON-данных обновление обеих баз повторяется 
 * Python 3.10+;
 * Django 5.2 — веб-фреймворк и ORM;
 * Django Template Language — шаблоны страниц;
+* Unidecode — транслитерация названий в slug;
+* django-debug-toolbar — анализ SQL-запросов (только
+  отладка, при DEBUG = True);
 * HTML5, CSS3 (собственный style.css) и Bootstrap 5.3 —
   оформление веб-страниц;
 * JavaScript (main.js) — небольшое клиентское поведение;
@@ -392,7 +468,10 @@ http://127.0.0.1:8000/
 ```
 
 Админ-зона: `/admin/` (создание суперпользователя —
-`python manage.py createsuperuser`).
+`python manage.py createsuperuser`; учётная запись Django
+отличается от модели Employee предметной области).
+Django Debug Toolbar отображается на страницах при
+DEBUG = True с локального адреса (INTERNAL_IPS).
 
 Консольная версия (сохранена с ПР3, работает на
 JSON-данных):
@@ -444,6 +523,20 @@ flake8
    (?sort= по словарю допустимых полей) и пагинация
    списка броней (Paginator, 5 на страницу, {% querystring %});
    регистрация приложений в INSTALLED_APPS и админ-зона.
+   ПР10 выполнен: административная панель — ModelAdmin
+   для шести моделей (столбцы, поиск по связанным полям,
+   фильтры, сортировка, list_per_page, list_editable,
+   readonly_fields), TabularInline в карточках связанных
+   объектов, массовые действия броней, аннотация активных
+   броней против N+1, list_select_related; локализация
+   (AppConfig.verbose_name, help_text); статусы броней
+   через TextChoices с миграцией данных вместо is_cancelled;
+   менеджер ReservationQuerySet (active/cancelled/
+   completed/for_date); страница предмета по slug с
+   get_absolute_url() и миграцией заполнения; вычисляемое
+   поле GeneratedField (bookable); контекстный процессор
+   (site_name, props_count); Django Debug Toolbar для
+   анализа SQL-запросов.
    Далее: формы и POST-запросы (создание/отмена броней,
    выдача), пользователи и аутентификация, API.
 4. **Этап 4:** контейнеризация и CI/CD.
