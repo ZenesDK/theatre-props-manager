@@ -41,10 +41,12 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
 
-    # Приложения проекта TheaterProps (ПР5-ПР9)
+    # Приложения проекта TheaterProps (ПР5-ПР10);
+    # конфигурации указаны явно, чтобы в админ-зоне
+    # отображались русские названия приложений.
     'homepage',
-    'props',
-    'reservations',
+    'props.apps.PropsConfig',
+    'reservations.apps.ReservationsConfig',
 ]
 
 MIDDLEWARE = [

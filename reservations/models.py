@@ -89,6 +89,7 @@ class Reservation(models.Model):
     )
     reservation_date = models.DateField(
         "Дата бронирования",
+        help_text="Дата, на которую предмет нужен постановке.",
     )
     reserved_at = models.DateTimeField(
         "Время оформления",

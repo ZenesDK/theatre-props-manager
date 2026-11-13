@@ -63,12 +63,20 @@ class Prop(models.Model):
     condition = models.CharField(
         "Состояние",
         max_length=100,
+        help_text=(
+            "Техническое состояние предмета: новое, хорошее, "
+            "изношено, требует ремонта."
+        ),
     )
     status = models.CharField(
         "Статус",
         max_length=50,
         choices=STATUSES,
         default=STATUS_STOCK,
+        help_text=(
+            "Этап жизненного цикла предмета: на складе, выдан, "
+            "в ремонте, утерян, списан."
+        ),
     )
     location = models.ForeignKey(
         Location,
