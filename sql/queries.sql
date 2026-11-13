@@ -161,7 +161,7 @@ ORDER BY reservations_count DESC, props.name;
 
 -- Запрос 13. Предметы с числом активных броней больше
 -- порогового (фильтрация групп HAVING, порог 1 — для
--- проверки, по мере накопления данных вырастет)
+-- проверки)
 SELECT
     props.name AS prop_name,
     COUNT(reservations.id) AS reservations_count
