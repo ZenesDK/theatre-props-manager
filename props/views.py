@@ -42,11 +42,16 @@ def props(request: HttpRequest) -> HttpResponse:
     return render(request, "props/prop_list.html", context)
 
 
-def prop_detail(request: HttpRequest, prop_id: int) -> HttpResponse:
-    """Карточка предмета из ORM; 404, если предмет не найден."""
+def prop_detail(request: HttpRequest, slug: str) -> HttpResponse:
+    """Карточка предмета по URL-идентификатору (slug).
+
+    404, если предмет не найден. Slug формируется моделью
+    при сохранении (см. Prop.save) и состоит из
+    транслитерированного названия и первичного ключа.
+    """
     prop = get_object_or_404(
         Prop.objects.select_related("location"),
-        pk=prop_id,
+        slug=slug,
     )
     today = date.today()
     available = prop.is_available_on(today)

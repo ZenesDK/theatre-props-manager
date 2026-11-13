@@ -10,6 +10,7 @@
 
 from django.contrib import admin
 from django.db.models import Count, Q
+from django.utils.html import format_html
 
 from reservations.models import Reservation
 
@@ -102,6 +103,7 @@ class PropAdmin(admin.ModelAdmin):
         "status",
         "location",
         "active_reservations_count",
+        "site_link",
     )
     list_display_links = ("name",)
     list_editable = ("condition",)
@@ -132,6 +134,18 @@ class PropAdmin(admin.ModelAdmin):
     def active_reservations_count(self, obj) -> int:
         """Вернуть число активных броней предмета."""
         return obj.active_reservations
+
+    @admin.display(description="Страница на сайте")
+    def site_link(self, obj):
+        """Ссылка на публичную страницу предмета.
+
+        URL берётся из метода модели get_absolute_url(),
+        адрес не строится вручную.
+        """
+        return format_html(
+            '<a href="{}" target="_blank">Открыть</a>',
+            obj.get_absolute_url(),
+        )
 
 
 @admin.register(Movement)

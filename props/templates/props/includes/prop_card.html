@@ -5,7 +5,7 @@
                 align-items-center">
         <div>
             <h2 class="card-title h5 mb-1">
-                <a href="{% url 'props:prop_detail' prop.id %}">
+                <a href="{{ prop.get_absolute_url }}">
                     [{{ prop.inventory_number }}]
                     {{ prop.name|default:"Без названия" }}
                 </a>

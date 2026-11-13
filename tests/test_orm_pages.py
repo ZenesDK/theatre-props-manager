@@ -192,6 +192,56 @@ class OrmModelTests(OrmDataMixin, TestCase):
         self.assertIn(datetime.date(2030, 5, 1), active_dates)
         self.assertNotIn(datetime.date(2030, 5, 2), active_dates)
 
+    def test_slug_generated_with_pk_suffix(self):
+        # Slug состоит из транслитерированного названия
+        # и первичного ключа: только латиница, цифры и дефисы.
+        slug = self.prop.slug
+        self.assertTrue(slug)
+        self.assertTrue(slug.endswith(f"-{self.prop.pk}"))
+        self.assertEqual(
+            slug,
+            f"{slug.rstrip('-0123456789')}-{self.prop.pk}",
+        )
+
+    def test_slug_unique_for_same_names(self):
+        # Два предмета с одинаковым названием получают
+        # разные slugs за счёт суффикса первичного ключа.
+        first = Prop.objects.create(
+            inventory_number="ТР-010",
+            name="Палка",
+            category="прочее",
+            condition="новое",
+            status=Prop.STATUS_STOCK,
+            created_at=datetime.datetime(2026, 2, 1, 9, 0, 0),
+        )
+        second = Prop.objects.create(
+            inventory_number="ТР-011",
+            name="Палка",
+            category="прочее",
+            condition="новое",
+            status=Prop.STATUS_STOCK,
+            created_at=datetime.datetime(2026, 2, 1, 9, 5, 0),
+        )
+        self.assertNotEqual(first.slug, second.slug)
+
+    def test_get_absolute_url_uses_slug(self):
+        url = self.prop.get_absolute_url()
+        self.assertEqual(url, f"/props/{self.prop.slug}/")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Кубок")
+
+    def test_bookable_generated_field(self):
+        # Вычисляемое поле базы данных повторяет is_bookable():
+        # утерянные и списанные предметы не годны к бронированию.
+        self.assertTrue(self.prop.bookable)
+        self.assertFalse(self.lost_prop.bookable)
+        # После смены статуса СУБД пересчитывает значение.
+        self.prop.status = Prop.STATUS_WRITTEN_OFF
+        self.prop.save()
+        self.prop.refresh_from_db()
+        self.assertFalse(self.prop.bookable)
+
     def test_forward_relations(self):
         self.assertEqual(self.reservation.prop.name, "Кубок")
         self.assertEqual(
@@ -268,14 +318,14 @@ class PropsPageTests(OrmDataMixin, TestCase):
         self.assertEqual(len(response.context["props"]), 0)
 
     def test_prop_detail(self):
-        response = self.client.get(f"/props/{self.prop.pk}/")
+        response = self.client.get(self.prop.get_absolute_url())
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Кубок")
         self.assertContains(response, "ТР-001")
         self.assertContains(response, "Склад №1")
 
     def test_prop_detail_not_found(self):
-        response = self.client.get("/props/999/")
+        response = self.client.get("/props/ne-bylo-takogo/")
         self.assertEqual(response.status_code, 404)
 
     def test_available_without_date(self):

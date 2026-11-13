@@ -10,6 +10,10 @@
 """
 
 from django.db import models
+from django.db.models import Case, Value, When
+from django.urls import reverse
+from django.utils.text import slugify
+from unidecode import unidecode
 
 
 class Location(models.Model):
@@ -92,6 +96,32 @@ class Prop(models.Model):
     created_at = models.DateTimeField(
         "Время добавления",
     )
+    slug = models.SlugField(
+        max_length=210,
+        unique=True,
+        editable=False,
+        verbose_name="URL-идентификатор",
+    )
+    # Вычисляемое поле базы данных: значение хранится в таблице
+    # и пересчитывается СУБД при изменении статуса предмета.
+    # Дублирует на стороне базы правило метода is_bookable():
+    # не годны к бронированию утерянные и списанные предметы.
+    bookable = models.GeneratedField(
+        expression=Case(
+            When(
+                status__in=[
+                    STATUS_LOST,
+                    STATUS_WRITTEN_OFF,
+                ],
+                then=Value(False),
+            ),
+            default=Value(True),
+            output_field=models.BooleanField(),
+        ),
+        output_field=models.BooleanField(),
+        db_persist=True,
+        verbose_name="Годен к бронированию",
+    )
 
     class Meta:
         ordering = ["name"]
@@ -101,6 +131,42 @@ class Prop(models.Model):
     def __str__(self) -> str:
         """Вернуть представление «[инв. номер] название»."""
         return f"[{self.inventory_number}] {self.name}"
+
+    def get_absolute_url(self) -> str:
+        """Вернуть URL подробной страницы предмета.
+
+        reverse() находит маршрут по имени и подставляет
+        slug текущего объекта, поэтому ссылки в шаблонах
+        не зависят от ручного построения адресов.
+        """
+        return reverse(
+            "props:prop_detail",
+            kwargs={"slug": self.slug},
+        )
+
+    def save(self, *args, **kwargs):
+        """Сформировать slug для нового предмета.
+
+        Транслитерация нужна, потому что slugify не переводит
+        кириллицу в латиницу; суффикс из первичного ключа
+        защищает от совпадений у предметов с одинаковыми
+        названиями. Уже заданный slug при сохранении
+        не пересоздаётся: адрес страницы остаётся стабильным.
+        """
+        if not self.slug:
+            transliterated_name = unidecode(self.name)
+            base_slug = slugify(transliterated_name) or "prop"
+            if self.pk:
+                self.slug = f"{base_slug}-{self.pk}"
+            else:
+                # Новый объект ещё не имеет первичного ключа:
+                # сохраняем дважды — сначала для получения pk,
+                # затем для записи slug.
+                super().save(*args, **kwargs)
+                self.slug = f"{base_slug}-{self.pk}"
+                super().save(update_fields=["slug"])
+                return
+        super().save(*args, **kwargs)
 
     def is_bookable(self) -> bool:
         """Предмет можно бронировать: не утерян и не списан."""
