@@ -5,6 +5,7 @@
 приложения (распределение адресов по приложениям).
 """
 
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
@@ -16,3 +17,13 @@ urlpatterns = [
     path("props/", include("props.urls")),
     path("reservations/", include("reservations.urls")),
 ]
+
+# Маршруты панели отладки подключаются только в режиме
+# отладки (ПР10): в production-конфигурации их не должно быть.
+if settings.DEBUG:
+    urlpatterns += [
+        path(
+            "__debug__/",
+            include("debug_toolbar.urls"),
+        ),
+    ]

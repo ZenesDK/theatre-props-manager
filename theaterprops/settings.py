@@ -47,10 +47,17 @@ INSTALLED_APPS = [
     'homepage',
     'props.apps.PropsConfig',
     'reservations.apps.ReservationsConfig',
+
+    # Инструмент анализа SQL-запросов (ПР10);
+    # панель работает только при DEBUG = True.
+    'debug_toolbar',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Панель отладки обрабатывает запросы и ответы:
+    # подключается сразу после SecurityMiddleware.
+    'debug_toolbar.middleware.DebugToolbarMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -71,6 +78,9 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                # Общие данные проекта TheaterProps (ПР10):
+                # site_name и props_count во всех шаблонах.
+                'props.context_processors.props_context',
             ],
         },
     },
@@ -142,3 +152,11 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+
+# Django Debug Toolbar (ПР10): панель показывается только
+# локальному серверу разработки и только при DEBUG = True.
+# В production эти настройки не включаются.
+INTERNAL_IPS = [
+    "127.0.0.1",
+]

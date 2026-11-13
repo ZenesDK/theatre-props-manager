@@ -545,3 +545,28 @@ class PaginationTests(OrmDataMixin, TestCase):
         # Ссылки навигации сохраняют фильтр и сортировку.
         self.assertIn(f"prop={self.repair_prop.pk}", content)
         self.assertIn("sort=prop", content)
+
+
+class ContextProcessorTests(TestCase):
+    """Контекстный процессор передаёт общие данные в шаблоны.
+
+    site_name и props_count доступны на любой странице,
+    наследующей base.html, без изменения представлений.
+    """
+
+    def test_site_name_and_props_count_available(self):
+        response = self.client.get("/props/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["site_name"],
+            "TheaterProps",
+        )
+        self.assertEqual(
+            response.context["props_count"],
+            Prop.objects.count(),
+        )
+        # Счётчик отображается в навигации базового шаблона.
+        self.assertContains(
+            response,
+            f"Реквизит ({Prop.objects.count()})",
+        )
