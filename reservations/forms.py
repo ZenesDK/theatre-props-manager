@@ -30,6 +30,10 @@ class ReservationFilterForm(forms.Form):
         required=False,
         label="Дата",
         widget=forms.DateInput(
+            # Формат ISO совпадает с ожиданиями input type=date:
+            # иначе локализованное значение (дд.мм.гггг) не
+            # отобразится в календаре браузера.
+            format="%Y-%m-%d",
             attrs={
                 "type": "date",
                 "class": "form-control",
@@ -109,6 +113,10 @@ class ReservationForm(forms.ModelForm):
                 attrs={"class": "form-select"}
             ),
             "reservation_date": forms.DateInput(
+                # ISO-формат для input type=date (см. форму
+                # фильтрации): иначе локализованное значение
+                # не отобразится в календаре браузера.
+                format="%Y-%m-%d",
                 attrs={
                     "type": "date",
                     "class": "form-control",
@@ -146,7 +154,7 @@ class ReservationForm(forms.ModelForm):
         reservation_date = self.cleaned_data["reservation_date"]
         if (
             self.instance.pk is None
-            and reservation_date < timezone.localdate()
+            and reservation_date < timezone.now().date()
         ):
             raise forms.ValidationError(
                 "Нельзя создать бронирование на прошедшую дату.",

@@ -170,6 +170,8 @@ def reservation_create(request: HttpRequest) -> HttpResponse:
     отменённые и завершённые брони не мешают. Ошибка добавляется
     как общая (add_error(None, ...)) — она относится
     к сочетанию предмета и даты, а не к отдельному полю.
+    Служебное поле reserved_at (время оформления) задается
+    сервером через save(commit=False) и не входит в форму.
     """
     if request.method == "POST":
         form = ReservationForm(request.POST)
@@ -192,14 +194,20 @@ def reservation_create(request: HttpRequest) -> HttpResponse:
                     "на эту дату.",
                 )
             else:
-                form.save()
+                # commit=False: сначала получаем объект без записи
+                # в базу, чтобы задать служебное поле, которое
+                # пользователь формы не выбирает. Время оформления
+                # проставляет сервер по часам проекта.
+                reservation = form.save(commit=False)
+                reservation.reserved_at = timezone.now()
+                reservation.save()
                 # Перенаправление после успешного сохранения:
                 # повторное обновление страницы не отправит
                 # форму повторно.
                 return redirect("reservations:reservations")
     else:
         form = ReservationForm(
-            initial={"reservation_date": timezone.localdate()},
+            initial={"reservation_date": timezone.now().date()},
         )
     context = {
         "form": form,
