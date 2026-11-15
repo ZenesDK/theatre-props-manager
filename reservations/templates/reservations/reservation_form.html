@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}
+{% if reservation %}
+Редактирование брони №{{ reservation.id }} – TheaterProps
+{% else %}
+Создание брони – TheaterProps
+{% endif %}
+{% endblock %}
+
+{% block content %}
+{# Один шаблон обслуживает создание и редактирование: #}
+{# если передан объект reservation — это редактирование. #}
+{% if reservation %}
+<h1>Редактирование брони №{{ reservation.id }}</h1>
+{% else %}
+<h1>Новая бронь</h1>
+{% endif %}
+
+{# Форма изменяет данные, поэтому отправляется методом POST #}
+{# и защищена CSRF-токеном. #}
+<form method="post">
+    {% csrf_token %}
+
+    {# Общие ошибки формы: не относятся к отдельному полю, #}
+    {# например конфликт занятости предмета на дату. #}
+    {% for error in form.non_field_errors %}
+    <div class="alert alert-danger" role="alert">{{ error }}</div>
+    {% endfor %}
+
+    {# Поля формы выводятся по одному: подпись, элемент ввода, #}
+    {# подсказка и ошибки конкретного поля. #}
+    {% for field in form %}
+    <div class="mb-3">
+        {{ field.label_tag }}
+        {{ field }}
+        {% if field.help_text %}
+        <div class="form-text">{{ field.help_text }}</div>
+        {% endif %}
+        {% for error in field.errors %}
+        <div class="text-danger">{{ error }}</div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+
+    {% if reservation %}
+    <button type="submit" class="btn btn-primary">
+        Сохранить изменения
+    </button>
+    <a href="{% url 'reservations:reservation_detail' reservation.id %}"
+       class="btn btn-outline-secondary">Отмена</a>
+    {% else %}
+    <button type="submit" class="btn btn-primary">
+        Создать бронь
+    </button>
+    <a href="{% url 'reservations:reservations' %}"
+       class="btn btn-outline-secondary">Отмена</a>
+    {% endif %}
+</form>
+{% endblock %}

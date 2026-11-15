@@ -5,7 +5,12 @@
 {% endblock %}
 
 {% block content %}
-<h1>Бронирования</h1>
+<div class="d-flex justify-content-between align-items-center">
+    <h1>Бронирования</h1>
+    {# Переход к форме создания новой брони (ПР11). #}
+    <a href="{% url 'reservations:reservation_create' %}"
+       class="btn btn-primary">+ Новая бронь</a>
+</div>
 <p class="text-muted">
     Активные брони, данные из базы Django (ORM): всего
     {{ reservations|length }}
@@ -65,7 +70,12 @@
             {{ reservation.reservation_date|date:"d.m.Y" }} —
             {{ reservation.production_title }}
         </a>
-        {% include "reservations/includes/reservation_status.html" %}
+        <div class="d-flex align-items-center gap-2">
+            {% include "reservations/includes/reservation_status.html" %}
+            {# Редактирование активной брони через ModelForm. #}
+            <a href="{% url 'reservations:reservation_update' reservation.id %}"
+               class="btn btn-warning btn-sm">Изменить</a>
+        </div>
     </li>
     {% empty %}
     <li class="list-group-item">Активных бронирований нет.</li>

@@ -15,12 +15,13 @@ reservations) и Prop (приложение props). Фильтрация по
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
 from props.models import Prop
 from reservations.models import Reservation
 
-from .forms import ReservationFilterForm
+from .forms import ReservationFilterForm, ReservationForm
 
 
 def reservations(request: HttpRequest) -> HttpResponse:
@@ -149,6 +150,124 @@ def reservation_detail(
     return render(
         request,
         "reservations/reservation_detail.html",
+        context,
+    )
+
+
+def reservation_create(request: HttpRequest) -> HttpResponse:
+    """Создание брони через ModelForm (ПР11).
+
+    GET-запрос показывает пустую форму с сегодняшней датой
+    в поле reservation_date (initial); POST-запрос проверяет
+    отправленные данные и сохраняет новую запись. Статус новой
+    брони не выбирается пользователем: модель задаёт ACTIVE
+    по умолчанию.
+
+    После проверки полей формой выполняется проверка
+    занятости предмета (правило предметной области): активная
+    бронь того же предмета на ту же дату запрещает создание,
+    отменённые и завершённые брони не мешают. Ошибка добавляется
+    как общая (add_error(None, ...)) — она относится
+    к сочетанию предмета и даты, а не к отдельному полю.
+    """
+    if request.method == "POST":
+        form = ReservationForm(request.POST)
+        if form.is_valid():
+            prop = form.cleaned_data["prop"]
+            selected_date = form.cleaned_data["reservation_date"]
+            if not prop.bookable:
+                form.add_error(
+                    None,
+                    "Предмет не может быть забронирован: "
+                    "он утерян или списан.",
+                )
+            elif Reservation.objects.active().filter(
+                prop=prop,
+                reservation_date=selected_date,
+            ).exists():
+                form.add_error(
+                    None,
+                    "Выбранный предмет уже забронирован "
+                    "на эту дату.",
+                )
+            else:
+                form.save()
+                # Перенаправление после успешного сохранения:
+                # повторное обновление страницы не отправит
+                # форму повторно.
+                return redirect("reservations:reservations")
+    else:
+        form = ReservationForm(
+            initial={"reservation_date": timezone.localdate()},
+        )
+    context = {
+        "form": form,
+    }
+    return render(
+        request,
+        "reservations/reservation_form.html",
+        context,
+    )
+
+
+def reservation_update(
+    request: HttpRequest,
+    reservation_id: int,
+) -> HttpResponse:
+    """Редактирование активной брони через ModelForm (ПР11).
+
+    Тот же класс ReservationForm, что и при создании,
+    но существующий объект передаётся в параметре instance:
+    форма заполняется текущими значениями, а form.save()
+    обновляет запись вместо создания новой. Редактируются
+    только активные брони — отменённые и завершённые нельзя
+    изменить через прямой адрес (404).
+
+    Проверка занятости исключает саму редактируемую запись
+    (exclude по первичному ключу): без этого бронь считалась
+    бы конфликтующей сама с собой при сохранении без изменений.
+    """
+    reservation = get_object_or_404(
+        Reservation.objects.active(),
+        pk=reservation_id,
+    )
+    if request.method == "POST":
+        form = ReservationForm(
+            request.POST,
+            instance=reservation,
+        )
+        if form.is_valid():
+            prop = form.cleaned_data["prop"]
+            selected_date = form.cleaned_data["reservation_date"]
+            if not prop.bookable:
+                form.add_error(
+                    None,
+                    "Предмет не может быть забронирован: "
+                    "он утерян или списан.",
+                )
+            elif Reservation.objects.active().filter(
+                prop=prop,
+                reservation_date=selected_date,
+            ).exclude(
+                pk=reservation.pk,
+            ).exists():
+                form.add_error(
+                    None,
+                    "Выбранный предмет уже забронирован "
+                    "на эту дату.",
+                )
+            else:
+                form.save()
+                return redirect("reservations:reservations")
+    else:
+        form = ReservationForm(instance=reservation)
+    context = {
+        "form": form,
+        "reservation": reservation,
+    }
+    return render(
+        request,
+        "reservations/reservation_form.html",
         context,
     )
 

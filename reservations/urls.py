@@ -13,6 +13,18 @@ urlpatterns = [
         views.statistics,
         name="statistics",
     ),
+    # Маршрут создания брони: статический путь размещён
+    # до маршрутов с динамическими параметрами.
+    path(
+        "create/",
+        views.reservation_create,
+        name="reservation_create",
+    ),
+    path(
+        "<int:reservation_id>/edit/",
+        views.reservation_update,
+        name="reservation_update",
+    ),
     path(
         "<int:reservation_id>/",
         views.reservation_detail,
