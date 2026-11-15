@@ -430,8 +430,17 @@ class ReservationsPageTests(OrmDataMixin, TestCase):
         self.assertEqual(len(self.list_names(response)), 0)
 
     def test_reservations_invalid_date(self):
+        """Некорректная дата перехватывается формой фильтрации."""
         response = self.client.get("/reservations/?date=мусор")
-        self.assertContains(response, "Укажите корректную дату.")
+        self.assertEqual(response.status_code, 200)
+        # Ошибка поля даты выводится под полем формы.
+        self.assertContains(response, "Введите правильную дату.")
+        # Страница продолжает работать: список показывается
+        # без фильтрации по непроверенному значению.
+        self.assertEqual(
+            self.list_names(response),
+            ["Кубок", "Плащ"],
+        )
 
     def test_reservations_sort_by_prop(self):
         response = self.client.get("/reservations/?sort=prop")

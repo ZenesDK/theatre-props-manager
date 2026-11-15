@@ -6,12 +6,11 @@
 reservations) и Prop (приложение props). Фильтрация по
 внешним ключам выполняется без ручного JOIN, связанные
 объекты загружаются select_related(), статистика строится
-агрегатными функциями Count и Q. Доменные классы ПР3 и
-JSON-хранилище сохранены как предыдущая реализация
+агрегатными функциями Count и Q. С ПР11 параметры фильтрации
+проверяются формой ReservationFilterForm. Доменные классы
+ПР3 и JSON-хранилище сохранены как предыдущая реализация
 предметной области (консольный интерфейс).
 """
-
-from datetime import datetime
 
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
@@ -19,54 +18,68 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 
 from props.models import Prop
-from reservations.models import Production, Reservation
+from reservations.models import Reservation
+
+from .forms import ReservationFilterForm
 
 
 def reservations(request: HttpRequest) -> HttpResponse:
-    """Активные брони из ORM с фильтрацией и сортировкой.
+    """Активные брони из ORM с фильтрацией через форму (ПР11).
 
     Активные брони выбираются методом active() пользовательского
-    менеджера: только записи со статусом ACTIVE. Параметры GET:
-    - date=ГГГГ-ММ-ДД — только брони на эту дату;
-    - prop=идентификатор — брони конкретного предмета
-      (фильтр по внешнему ключу prop_id);
-    - production=идентификатор — брони под постановку;
-    - sort=date|prop|production — поле сортировки, выбирается
-      из заранее заданного словаря допустимых значений.
+    менеджера: только записи со статусом ACTIVE. Параметры GET
+    (date, prop, production, sort) проверяются формой
+    ReservationFilterForm: значения фильтрации извлекаются из
+    cleaned_data только после успешной валидации, некорректные
+    параметры не нарушают работу страницы.
 
-    Названия предмета и постановки подставляются из связанных
-    моделей через annotate + F под прежними для шаблона
-    именами prop_name и production_title. Список разбивается
-    на страницы Paginator-ом: на странице 5 броней.
+    Фильтры применяются к выборке active(): дата, внешний ключ
+    предмета (prop_id) и внешний ключ постановки
+    (production_id). Названия предмета и постановки
+    подставляются из связанных моделей через annotate + F под
+    прежними для шаблона именами prop_name и production_title.
+    Список разбивается на страницы Paginator-ом: на странице
+    5 броней.
     """
-    search_date = request.GET.get("date", "").strip()
-    prop_id = request.GET.get("prop", "").strip()
-    production_id = request.GET.get("production", "").strip()
-    sort = request.GET.get("sort", "date")
+    # Связанная форма (request.GET) проверяет параметры запроса;
+    # без параметров форма несвязанная — страница открыта без фильтров.
+    form = ReservationFilterForm(request.GET or None)
+    # Результат проверки сохраняется один раз, чтобы не вызывать
+    # is_valid() повторно на каждое условие фильтрации.
+    form_valid = form.is_bound and form.is_valid()
     error = None
+    if form.is_bound and not form_valid:
+        error = "Проверьте введённые значения фильтров."
+
+    # Значения фильтров по умолчанию: если форма не прошла проверку,
+    # фильтрация по непроверенным значениям не выполняется.
+    selected_date = None
+    prop_id = None
+    production_id = None
+    sort = "date"
+    if form_valid:
+        selected_date = form.cleaned_data["date"]
+        prop = form.cleaned_data["prop"]
+        production = form.cleaned_data["production"]
+        # Для фильтрации по внешним ключам нужны первичные ключи.
+        prop_id = prop.pk if prop else None
+        production_id = production.pk if production else None
+        sort = form.cleaned_data["sort"] or "date"
 
     reservations_list = Reservation.objects.active()
 
-    if search_date:
-        try:
-            selected_date = datetime.strptime(
-                search_date,
-                "%Y-%m-%d",
-            ).date()
-        except ValueError:
-            error = "Укажите корректную дату."
-        else:
-            reservations_list = reservations_list.filter(
-                reservation_date=selected_date,
-            )
-
-    if prop_id.isdigit():
+    if selected_date:
         reservations_list = reservations_list.filter(
-            prop_id=int(prop_id),
+            reservation_date=selected_date,
         )
-    if production_id.isdigit():
+
+    if prop_id:
         reservations_list = reservations_list.filter(
-            production_id=int(production_id),
+            prop_id=prop_id,
+        )
+    if production_id:
+        reservations_list = reservations_list.filter(
+            production_id=production_id,
         )
 
     reservations_list = (
@@ -102,12 +115,7 @@ def reservations(request: HttpRequest) -> HttpResponse:
     context = {
         "reservations": page_obj,
         "page_obj": page_obj,
-        "search_date": search_date,
-        "selected_prop": prop_id,
-        "selected_production": production_id,
-        "sort": sort,
-        "props": Prop.objects.order_by("name"),
-        "productions": Production.objects.order_by("title"),
+        "form": form,
         "error": error,
     }
     return render(

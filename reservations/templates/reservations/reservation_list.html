@@ -11,51 +11,43 @@
     {{ reservations|length }}
 </p>
 
-<form method="get" class="row g-2 mb-4">
+{% if error %}
+<div class="alert alert-danger" role="alert">
+    {{ error }}
+</div>
+{% endif %}
+
+{# Форма фильтрации отправляет параметры методом GET: #}
+{# значения попадают в адресную строку и сохраняются #}
+{# при повторном открытии страницы. #}
+<form method="get" class="row g-2 align-items-end mb-4">
     <div class="col-auto">
-        <label for="date" class="col-form-label">Дата:</label>
+        {{ form.date.label_tag }}
+        {{ form.date }}
+        {% for error in form.date.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
     </div>
     <div class="col-auto">
-        <input type="date" id="date" name="date"
-               value="{{ search_date }}" class="form-control">
+        {{ form.prop.label_tag }}
+        {{ form.prop }}
+        {% for error in form.prop.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
     </div>
     <div class="col-auto">
-        <select id="prop" name="prop" class="form-select">
-            <option value="">Все предметы</option>
-            {% for prop in props %}
-            <option value="{{ prop.pk }}"
-                {% if selected_prop == prop.pk|stringformat:"s" %}selected{% endif %}>
-                {{ prop.name }}
-            </option>
-            {% endfor %}
-        </select>
+        {{ form.production.label_tag }}
+        {{ form.production }}
+        {% for error in form.production.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
     </div>
     <div class="col-auto">
-        <select id="production" name="production" class="form-select">
-            <option value="">Все постановки</option>
-            {% for production in productions %}
-            <option value="{{ production.pk }}"
-                {% if selected_production == production.pk|stringformat:"s" %}selected{% endif %}>
-                {{ production.title }}
-            </option>
-            {% endfor %}
-        </select>
-    </div>
-    <div class="col-auto">
-        <select id="sort" name="sort" class="form-select">
-            <option value="date"
-                {% if sort == "date" %}selected{% endif %}>
-                Сортировка: по дате
-            </option>
-            <option value="prop"
-                {% if sort == "prop" %}selected{% endif %}>
-                Сортировка: по предмету
-            </option>
-            <option value="production"
-                {% if sort == "production" %}selected{% endif %}>
-                Сортировка: по постановке
-            </option>
-        </select>
+        {{ form.sort.label_tag }}
+        {{ form.sort }}
+        {% for error in form.sort.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
     </div>
     <div class="col-auto">
         <button type="submit" class="btn btn-primary">Найти</button>
@@ -63,10 +55,6 @@
            class="btn btn-outline-secondary">Сбросить</a>
     </div>
 </form>
-
-{% if error %}
-<p class="text-danger">{{ error }}</p>
-{% endif %}
 
 <ul class="list-group">
     {% for reservation in reservations %}
