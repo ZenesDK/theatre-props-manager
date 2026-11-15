@@ -75,6 +75,16 @@
             {# Редактирование активной брони через ModelForm. #}
             <a href="{% url 'reservations:reservation_update' reservation.id %}"
                class="btn btn-warning btn-sm">Изменить</a>
+            {# Отмена изменяет данные — только POST с CSRF-токеном, #}
+            {# не GET-ссылкой: запись сохраняется, статус меняется. #}
+            <form method="post"
+                  action="{% url 'reservations:reservation_cancel' reservation.id %}"
+                  class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger btn-sm">
+                    Отменить
+                </button>
+            </form>
         </div>
     </li>
     {% empty %}

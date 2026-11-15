@@ -26,6 +26,11 @@ urlpatterns = [
         name="reservation_update",
     ),
     path(
+        "<int:reservation_id>/cancel/",
+        views.reservation_cancel,
+        name="reservation_cancel",
+    ),
+    path(
         "<int:reservation_id>/",
         views.reservation_detail,
         name="reservation_detail",

@@ -17,6 +17,7 @@ from django.db.models import Count, F, Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from props.models import Prop
 from reservations.models import Reservation
@@ -270,6 +271,33 @@ def reservation_update(
         "reservations/reservation_form.html",
         context,
     )
+
+
+@require_POST
+def reservation_cancel(
+    request: HttpRequest,
+    reservation_id: int,
+) -> HttpResponse:
+    """Отмена активной брони через POST-запрос (ПР11).
+
+    Отмена изменяет состояние данных, поэтому выполняется
+    только методом POST: require_POST возвращает 405 на прямой
+    GET-запрос к адресу отмены. Запись не удаляется (метод
+    delete() не вызывается): cancel() модели меняет статус
+    на CANCELLED и сохраняет запись — история броней
+    сохраняется.
+
+    Поиск ограничен активными бронями: повторная отмена уже
+    отменённой или завершённой брони возвращает 404.
+    """
+    reservation = get_object_or_404(
+        Reservation.objects.active(),
+        pk=reservation_id,
+    )
+    # Метод модели меняет статус на CANCELLED
+    # и сохраняет запись через update_fields.
+    reservation.cancel()
+    return redirect("reservations:reservations")
 
 
 def statistics(request: HttpRequest) -> HttpResponse:

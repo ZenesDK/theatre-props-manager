@@ -43,6 +43,23 @@
             {% include "reservations/includes/reservation_status.html" %}
         </p>
 
+        {# Действия для активной брони: редактирование #}
+        {# через ModelForm и отмена через POST-форму. #}
+        {% if reservation.status == "active" %}
+        <div class="mb-3">
+            <a href="{% url 'reservations:reservation_update' reservation.id %}"
+               class="btn btn-warning">Изменить</a>
+            <form method="post"
+                  action="{% url 'reservations:reservation_cancel' reservation.id %}"
+                  class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger">
+                    Отменить бронь
+                </button>
+            </form>
+        </div>
+        {% endif %}
+
         <a href="{% url 'reservations:reservations' %}"
            class="btn btn-outline-secondary mt-2">
             ← к списку бронирований
