@@ -6,6 +6,7 @@
 """
 
 from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
@@ -27,3 +28,10 @@ if settings.DEBUG:
             include("debug_toolbar.urls"),
         ),
     ]
+    # Раздача медиафайлов (загруженные фото предметов, ПР11)
+    # только для режима разработки; в рабочей среде файлы
+    # раздаёт веб-сервер.
+    urlpatterns += static(
+        settings.MEDIA_URL,
+        document_root=settings.MEDIA_ROOT,
+    )

@@ -122,6 +122,20 @@ class Prop(models.Model):
         db_persist=True,
         verbose_name="Годен к бронированию",
     )
+    # Фото предмета загружается пользователем через форму
+    # (ПР11). Файл хранится в медиакаталоге проекта
+    # (MEDIA_ROOT/props/), в базе данных — путь к нему.
+    # blank и null позволяют создать предмет без фотографии.
+    photo = models.ImageField(
+        upload_to="props/",
+        blank=True,
+        null=True,
+        verbose_name="Фото предмета",
+        help_text=(
+            "Изображение предмета: сохраняется в медиакаталоге, "
+            "на карточке показывается, если загружено."
+        ),
+    )
 
     class Meta:
         ordering = ["name"]

@@ -14,6 +14,17 @@
     <div class="card-body">
         <h1 class="card-title h3">{{ prop.name }}</h1>
 
+        {# Фото предмета (ПР11): файл хранится в медиакаталоге. #}
+        {# Проверка на пустоту обязательна: обращение к .url #}
+        {# выполняется только для существующего файла. #}
+        {% if prop.photo %}
+        <img src="{{ prop.photo.url }}"
+             alt="Фото: {{ prop.name }}"
+             class="img-fluid mb-3 prop-photo">
+        {% else %}
+        <p class="text-muted">Фото не загружено.</p>
+        {% endif %}
+
         <p class="card-text">
             <strong>Инвентарный номер:</strong>
             {{ prop.inventory_number }}
@@ -57,6 +68,12 @@
         <a href="{% url 'props:props' %}"
            class="btn btn-outline-secondary mt-2">
             ← к списку реквизита
+        </a>
+        {# Загрузка/замена фото: страница с формой POST #}
+        {# и enctype="multipart/form-data". #}
+        <a href="{% url 'props:prop_photo' prop.slug %}"
+           class="btn btn-secondary mt-2">
+            {% if prop.photo %}Заменить фото{% else %}Загрузить фото{% endif %}
         </a>
     </div>
 </div>

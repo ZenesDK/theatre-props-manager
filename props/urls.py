@@ -18,5 +18,8 @@ urlpatterns = [
     path("", views.props, name="props"),
     path("available/", views.available, name="available"),
     path("movements/", views.movements, name="movements"),
+    # Загрузка фото предмета: статический маршрут до
+    # маршрута карточки, чтобы slug не перехватил слово photo.
+    path("<slug:slug>/photo/", views.prop_photo, name="prop_photo"),
     path("<slug:slug>/", views.prop_detail, name="prop_detail"),
 ]

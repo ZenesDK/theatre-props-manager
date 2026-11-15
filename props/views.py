@@ -14,10 +14,12 @@ from datetime import date, datetime
 
 from django.db.models import Q
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from props.models import Movement, Prop
 from reservations.models import Reservation
+
+from .forms import PropPhotoForm
 
 
 def props(request: HttpRequest) -> HttpResponse:
@@ -113,6 +115,32 @@ def available(request: HttpRequest) -> HttpResponse:
         "error": error,
     }
     return render(request, "props/available.html", context)
+
+
+def prop_photo(request: HttpRequest, slug: str) -> HttpResponse:
+    """Загрузка и замена фото предмета (ПР11).
+
+    GET-запрос показывает форму с текущим файлом,
+    POST-запрос передаёт в форму и данные, и файлы
+    (request.FILES) — без файлов браузер не передаст
+    изображение. Обязательное условие HTML-формы —
+    enctype="multipart/form-data" в шаблоне. После успешной
+    проверки form.save() сохраняет файл в медиакаталог
+    (MEDIA_ROOT/props/) и путь к нему в поле photo.
+    """
+    prop = get_object_or_404(Prop, slug=slug)
+    if request.method == "POST":
+        form = PropPhotoForm(request.POST, request.FILES, instance=prop)
+        if form.is_valid():
+            form.save()
+            return redirect("props:prop_detail", slug=prop.slug)
+    else:
+        form = PropPhotoForm(instance=prop)
+    context = {
+        "prop": prop,
+        "form": form,
+    }
+    return render(request, "props/prop_photo_form.html", context)
 
 
 def movements(request: HttpRequest) -> HttpResponse:

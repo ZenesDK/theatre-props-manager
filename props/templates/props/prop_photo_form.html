@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}
+Фото: {{ prop.name }} – TheaterProps
+{% endblock %}
+
+{% block content %}
+<h1>Фото предмета «{{ prop.name }}»</h1>
+
+{# Форма передаёт файл, поэтому обязателен #}
+{# enctype="multipart/form-data" — без него браузер #}
+{# не передаст изображение в ожидаемом формате. #}
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+
+    {% for field in form %}
+    <div class="mb-3">
+        {{ field.label_tag }}
+        {{ field }}
+        {% if field.help_text %}
+        <div class="form-text">{{ field.help_text }}</div>
+        {% endif %}
+        {% for error in field.errors %}
+        <div class="text-danger">{{ error }}</div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+
+    <button type="submit" class="btn btn-primary">
+        Сохранить фото
+    </button>
+    <a href="{% url 'props:prop_detail' prop.slug %}"
+       class="btn btn-outline-secondary">Отмена</a>
+</form>
+{% endblock %}

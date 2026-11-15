@@ -11,5 +11,8 @@ inventory_*.json
 *.odt
 *.odt#
 *.sqlite
-flake8_report.txt*.patch
+flake8_report.txt
+*.patch
 *.docx
+# Медиафайлы пользователей (загруженные фото) не хранятся в репозитории
+media/

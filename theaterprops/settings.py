@@ -148,6 +148,13 @@ USE_TZ = False
 
 STATIC_URL = 'static/'
 
+# Медиафайлы ПР11: данные, загруженные пользователями
+# (фото предметов), хранятся отдельно от статических
+# ресурсов приложения. Файлы попадают в каталог media/,
+# который исключён из репозитория (.gitignore).
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
