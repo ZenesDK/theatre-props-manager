@@ -367,6 +367,35 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 на страницах анализируются SQL-запросы ORM,
 проверяется отсутствие N+1.
 
+### Формы Django (ПР11)
+
+Пользовательский ввод обрабатывается формами Django,
+описанными отдельно от представлений.
+
+| Форма | Назначение | Особенности |
+|---|---|---|
+| `reservations.ReservationFilterForm` (forms.Form) | фильтрация списка броней | поля date, prop, production, sort с именами прежних GET-параметров; page остаётся вне формы; значения фильтров берутся из cleaned_data только после is_valid(); некорректные параметры показывают сообщение и не применяются |
+| `reservations.ReservationForm` (ModelForm) | создание и редактирование брони | поля prop, production, reserved_by, reservation_date; статус не входит в форму — начальное ACTIVE задаёт модель; clean_prop() запрещает бронь утерянного/списанного предмета (bookable); clean_reservation_date() запрещает задним числом при создании; при редактировании — instance, прошедшая дата исторической записи допустима |
+| `props.PropPhotoForm` (ModelForm) | загрузка и замена фото предмета | только поле photo; ImageField проверяет изображение; форма отправляется с enctype="multipart/form-data", представление передаёт request.FILES |
+
+Проверка занятости предмета (активная бронь на ту же дату)
+выполняется в представлениях после form.is_valid(): через
+`Reservation.objects.active().filter(...).exists()`, при
+редактировании — с `exclude(pk=...)`, чтобы запись не
+конфликтовала сама с собой. Служебное поле reserved_at
+задаёт сервер через `save(commit=False)`.
+
+Отмена брони — POST-запрос (`require_POST`) с csrf_token
+на маршруте `/reservations/<id>/cancel/`: вызывается метод
+модели `cancel()` (статус CANCELLED, запись сохраняется
+в истории); прямой GET-запрос возвращает 405. Создание
+и редактирование: `/reservations/create/`,
+`/reservations/<id>/edit/`, фото: `/props/<slug>/photo/`.
+
+Медиафайлы: `MEDIA_URL` и `MEDIA_ROOT` (каталог media/,
+исключён из репозитория); раздача подключена при DEBUG.
+Для ImageField требуется Pillow.
+
 ## Структура проекта
 
 | Файл / каталог | Назначение |
@@ -378,7 +407,9 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 | props/ | Django-приложение: модели Location, Prop, Movement + страницы реквизита |
 | props/migrations/ | миграции моделей props (структура таблиц, slug, GeneratedField) |
 | props/context_processors.py | контекстный процессор: site_name и props_count во всех шаблонах (ПР10) |
+| props/forms.py | форма загрузки фото предмета PropPhotoForm (ПР11) |
 | reservations/ | Django-приложение: модели Production, Employee, Reservation + страницы броней |
+| reservations/forms.py | формы: фильтрация списка ReservationFilterForm и бронь ReservationForm (ПР11) |
 | reservations/migrations/ | миграции моделей reservations |
 | sql/ | SQL-файлы ПР7 (сохранены): schema.sql, queries.sql |
 | db/ | database.py и import_json.py (ПР7, сохранены); inspect_source_db.py и import_sqlite_to_orm.py (перенос в базу Django, ПР9) |
@@ -397,10 +428,11 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 | conftest.py | Конфигурация pytest |
 | pytest.ini | Настройки pytest-django (DJANGO_SETTINGS_MODULE) |
 | setup.cfg | Настройки flake8 |
-| requirements.txt | Django 5.2, Unidecode, django-debug-toolbar, pytest, pytest-django, flake8 |
+| requirements.txt | Django 5.2, Unidecode, Pillow, django-debug-toolbar, pytest, pytest-django, flake8 |
 | data/ | JSON-данные приложения, база ПР7 data/theatre_props.sqlite и её резервная копия (создаются скриптами, gitignored) |
 | reports/ | Отчёты инвентаризаций (gitignored) |
-| tests/ | Автоматические тесты pytest (178 тестов: предметная модель ПР3 + ORM, страницы и админ-элементы ПР10) |
+| media/ | Медиафайлы пользователей: фото предметов (ПР11, gitignored) |
+| tests/ | Автоматические тесты pytest (206 тестов: предметная модель ПР3, ORM, страницы, админ-элементы ПР10 и формы ПР11) |
 
 ## Формат хранения данных
 
@@ -537,6 +569,16 @@ flake8
    поле GeneratedField (bookable); контекстный процессор
    (site_name, props_count); Django Debug Toolbar для
    анализа SQL-запросов.
-   Далее: формы и POST-запросы (создание/отмена броней,
-   выдача), пользователи и аутентификация, API.
+   ПР11 выполнен: формы Django — фильтрация броней через
+   ReservationFilterForm (GET, cleaned_data, сообщения
+   об ошибках), создание и редактирование брони через
+   ReservationForm (ModelForm, instance, save(commit=False)
+   для служебного reserved_at), проверка занятости предмета
+   в представлениях (active().filter().exists(), exclude(pk)),
+   clean-методы формы (bookable, прошедшая дата), отмена
+   брони POST-запросом с require_POST и csrf_token
+   (метод cancel(), запись сохраняется), загрузка фото
+   предмета (ImageField, Pillow, MEDIA_ROOT, request.FILES,
+   enctype="multipart/form-data"); 28 новых тестов форм.
+   Далее: пользователи и аутентификация, API.
 4. **Этап 4:** контейнеризация и CI/CD.
