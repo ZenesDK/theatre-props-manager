@@ -98,6 +98,12 @@
 * **Статистика:** распределения по статусам, категориям
   и локациям.
 * **Репертуар и справочники:** постановки, локации, сотрудники.
+* **Пользователи (ПР14):** пользовательская модель на базе
+  AbstractUser; регистрация, вход и выход, профиль, смена
+  и восстановление пароля по письму (файловый почтовый
+  бэкенд); брони принадлежат владельцу: чужие записи
+  недоступны даже по прямому адресу; роли через группы
+  и разрешения Django.
 
 ## Веб-интерфейс (ПР5–ПР6)
 
@@ -172,13 +178,28 @@ Bootstrap 5.3 сохранён для базовой вёрстки; собст�
 | `/props/movements/` | журнал перемещений из ORM: `select_related` предмета, локации и сотрудника | `props.views.movements()` (FBV) |
 | `/props/<slug>/` | карточка предмета по slug: статус, локация, свободность на сегодня, ближайшая бронь | `props.views.PropDetailView` (DetailView, ПР13) |
 | `/props/<slug>/photo/` | загрузка и замена фото предмета | `props.views.prop_photo()` (FBV, ПР11) |
-| `/reservations/` | активные брони из ORM с фильтрацией (`?date=`, `?prop=`, `?production=`), сортировкой (`?sort=`) и пагинацией (5 на страницу) | `reservations.views.ReservationListView` (ListView, ПР13) |
+| `/reservations/` | активные брони **текущего пользователя** из ORM с фильтрацией (`?date=`, `?prop=`, `?production=`), сортировкой (`?sort=`) и пагинацией (5 на страницу); доступ только авторизованным | `reservations.views.ReservationListView` (ListView + LoginRequiredMixin, ПР13/ПР14) |
 | `/reservations/statistics/` | статистика: `annotate(Count(..., filter=Q(...)))` по предметам + сводный `aggregate` | `reservations.views.statistics()` (FBV) |
-| `/reservations/create/` | создание брони через ReservationForm | `reservations.views.ReservationCreateView` (CreateView, ПР13) |
-| `/reservations/<int:reservation_id>/edit/` | редактирование активной брони | `reservations.views.ReservationUpdateView` (UpdateView, ПР13) |
-| `/reservations/<int:reservation_id>/cancel/` | отмена брони (только POST) | `reservations.views.reservation_cancel()` (FBV, ПР11) |
-| `/reservations/<int:reservation_id>/` | карточка брони: предмет, дата, постановка, оформитель (`select_related`) | `reservations.views.ReservationDetailView` (DetailView, ПР13) |
+| `/reservations/create/` | создание брони через ReservationForm; владелец назначается сервером автоматически | `reservations.views.ReservationCreateView` (CreateView + LoginRequiredMixin, ПР13/ПР14) |
+| `/reservations/<int:reservation_id>/edit/` | редактирование активной брони её владельцем | `reservations.views.ReservationUpdateView` (UpdateView + LoginRequiredMixin, ПР13/ПР14) |
+| `/reservations/<int:reservation_id>/cancel/` | отмена брони владельцем (только POST, `@login_required`) | `reservations.views.reservation_cancel()` (FBV, ПР11/ПР14) |
+| `/reservations/<int:reservation_id>/` | карточка брони владельца: предмет, дата, постановка, оформитель (`select_related`) | `reservations.views.ReservationDetailView` (DetailView + LoginRequiredMixin, ПР13/ПР14) |
+| `/users/login/` | вход пользователя (форма `AuthenticationForm` с русскими подписями, поле `next`) | `django.contrib.auth.views.LoginView` (ПР14) |
+| `/users/logout/` | выход из системы (только POST, форма с CSRF в навигации) | `django.contrib.auth.views.LogoutView` (ПР14) |
+| `/users/register/` | регистрация: `CustomUserCreationForm` (логин, имя, обязательная почта, пароль с валидаторами) | `users.views.RegisterView` (CreateView, ПР14) |
+| `/users/register-done/` | страница успешной регистрации со ссылкой на вход | `users.views.RegisterDoneView` (TemplateView, ПР14) |
+| `/users/profile/` | профиль: логин (только чтение), редактирование имени и почты; доступ авторизованным | `users.views.ProfileUpdateView` (UpdateView + LoginRequiredMixin, ПР14) |
+| `/users/password-change/` и `/done/` | смена пароля авторизованным (старый пароль + новый дважды) | `PasswordChangeView`, `PasswordChangeDoneView` (ПР14) |
+| `/users/password-reset/…` | восстановление пароля по письму из `sent_emails/` (запрос → письмо со ссылкой → новый пароль) | `PasswordResetView` и связанные (ПР14) |
 | любой неизвестный адрес | страница «404 — страница не найдена» | `homepage.views.page_not_found()` |
+
+Брони и их карточки/формы открыты только владельцу: чужая
+запись по прямой ссылке не находится в наборе, ограниченном
+`get_queryset()` (фильтр по `request.user`), и Django
+возвращает 404. Гость при обращении к любому адресу броней
+перенаправляется на `/users/login/?next=…`. Страницы главной,
+реквизита, журнала и статистики доступны всем.
+
 
 Если предмет или бронирование с указанным идентификатором
 не найдены, DetailView и get_object_or_404() возвращают ответ 404
@@ -433,6 +454,49 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 шаблоном `{% querystring %}` и сохраняют параметры фильтрации
 при переходе между страницами.
 
+### Пользователи и разграничение доступа (ПР14)
+
+Пользовательская подсистема построена на встроенных
+механизмах Django без сторонних пакетов.
+
+| Компонент | Реализация |
+|---|---|
+| Пользовательская модель | `users.models.User(AbstractUser)` — стандартные поля аутентификации по наследованию + поле `name` (имя для отображения), `REQUIRED_FIELDS = ['email', 'name']`; подключена настройкой `AUTH_USER_MODEL = 'users.User'` |
+| Связь броней с пользователем | `Reservation.user` — `ForeignKey(settings.AUTH_USER_MODEL, on_delete=PROTECT, related_name='reservations', null=True)`: исторические брони переноса ПР9 сохраняются без владельца, новые брони получают владельца автоматически |
+| Админ-зона | `CustomUserAdmin(UserAdmin)`: столбцы и поиск по `name`, секция «Дополнительная информация» в `fieldsets`/`add_fieldsets`, инлайн броней пользователя |
+| Вход/выход | `LoginView`/`LogoutView` на маршрутах `users:login`/`users:logout`; форма `LoginForm(AuthenticationForm)` с русскими подписями; выход — POST-форма с CSRF (Django 5.2); навигация показывает имя пользователя, ссылку «Войти» или кнопку «Выйти» |
+| Регистрация | `CustomUserCreationForm(UserCreationForm)` + `RegisterView(CreateView)`; обязательная почта, порядок полей `field_order`; пароль хешируется `set_password()`; после регистрации — страница `register_done` |
+| Профиль | `UserProfileForm(ModelForm)` — редактируются только `name` и `email`; `ProfileUpdateView(LoginRequiredMixin, UpdateView)`, `get_object()` возвращает `request.user`: логин не изменяется, чужие данные недоступны |
+| Смена пароля | `PasswordChangeView`/`PasswordChangeDoneView` на `/users/password-change/…` |
+| Восстановление пароля | `PasswordResetView` и связанные представления; письмо формируется шаблонами `password_reset_email.html` и `password_reset_subject.txt`, ссылка содержит `uidb64` и `token`; токен проверяется `PasswordResetTokenGenerator` (временная метка, контрольная сумма, привязка к паролю) и становится недействительным после смены пароля |
+| Электронная почта | файловый бэкенд: `EMAIL_BACKEND = filebased`, каталог `sent_emails/` (gitignored), `DEFAULT_FROM_EMAIL`; в тестах — бэкенд `locmem` |
+| Ограничение доступа | `LoginRequiredMixin` у CBV броней, `@login_required` у POST-отмены (внешний, над `@require_POST`); `get_queryset()` фильтрует записи по `request.user` — чужая бронь даёт 404; владелец новой брони назначается в `form_valid()` на сервере |
+| Роли и разрешения | `Meta.permissions`: `reservations.cancel_reservation` (создаётся миграцией `AlterModelOptions`); группа «Менеджеры бронирований» с разрешениями `view_reservation`/`change_reservation`; контекстный процессор `users.context_processors.navigation_context` передаёт `is_manager`, навигация показывает бейдж «Менеджер» |
+
+Порядок наследования классов: `class ReservationListView(
+LoginRequiredMixin, DataMixin, ListView)` — примеси стоят
+перед базовым классом в MRO. Адреса аутентификации настроены
+в `settings.py`: `LOGIN_URL = 'users:login'`,
+`LOGIN_REDIRECT_URL` и `LOGOUT_REDIRECT_URL` ведут на главную.
+
+Переход на пользовательскую модель (после применения
+коммитов ПР14 база создаётся заново — штатный путь смены
+`AUTH_USER_MODEL` в середине разработки):
+
+```
+cp db.sqlite3 ~/db_backup.sqlite3      # резервная копия
+git rm --cached db.sqlite3             # вывод файла из репозитория
+rm db.sqlite3                          # база старой модели
+python manage.py migrate               # схема заново (users.User)
+python manage.py createsuperuser
+python db/import_sqlite_to_orm.py      # перенос каталога ПР7 (опционально)
+git commit -m "ПР14: переход на пользовательскую модель"   # контрольная точка
+```
+
+Исторические брони переносятся без владельца (`user = NULL`)
+и остаются в статистике и админ-зоне; новые брони создаются
+авторизованными пользователями через сайт.
+
 ## Структура проекта
 
 | Файл / каталог | Назначение |
@@ -441,6 +505,7 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 | theaterprops/ | пакет настроек Django-проекта (settings, urls, asgi, wsgi) |
 | theaterprops/utils.py | примесь DataMixin классовых представлений: заголовки, пагинация, контекст (ПР13) |
 | templates/ | шаблоны уровня проекта: base.html, 404.html, includes/navigation.html |
+| templates/registration/ | шаблоны подсистемы пользователей (ПР14): вход, регистрация, подтверждение, профиль, смена и восстановление пароля, письмо восстановления |
 | homepage/ | Django-приложение: главная страница и 404 (шаблоны, static) |
 | props/ | Django-приложение: модели Location, Prop, Movement + страницы реквизита |
 | props/migrations/ | миграции моделей props (структура таблиц, slug, GeneratedField) |
@@ -449,6 +514,8 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 | reservations/ | Django-приложение: модели Production, Employee, Reservation + страницы броней |
 | reservations/forms.py | формы: фильтрация списка ReservationFilterForm и бронь ReservationForm (ПР11) |
 | reservations/migrations/ | миграции моделей reservations |
+| users/ | Django-приложение пользователей (ПР14): модель User(AbstractUser), формы, представления, маршруты, админ-зона, контекстный процессор |
+| users/migrations/ | миграция пользовательской модели (0001_initial) |
 | sql/ | SQL-файлы ПР7 (сохранены): schema.sql, queries.sql |
 | db/ | database.py и import_json.py (ПР7, сохранены); inspect_source_db.py и import_sqlite_to_orm.py (перенос в базу Django, ПР9) |
 | main.py | Точка запуска консольной версии: меню и диалоги |
@@ -470,7 +537,7 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 | data/ | JSON-данные приложения, база ПР7 data/theatre_props.sqlite и её резервная копия (создаются скриптами, gitignored) |
 | reports/ | Отчёты инвентаризаций (gitignored) |
 | media/ | Медиафайлы пользователей: фото предметов (ПР11, gitignored) |
-| tests/ | Автоматические тесты pytest (206 тестов: предметная модель ПР3, ORM, страницы, админ-элементы ПР10, формы ПР11 и страницы на CBV ПР13) |
+| tests/ | Автоматические тесты pytest (274 теста: предметная модель ПР3, ORM, страницы, админ-элементы ПР10, формы ПР11, страницы на CBV ПР13, пользователи и разграничение доступа ПР14) |
 
 ## Формат хранения данных
 
@@ -521,9 +588,17 @@ JSON-данных):
 ```
 pip install -r requirements.txt
 python -m db.import_json            # база ПР7 из data/*.json (источник)
-python manage.py migrate            # таблицы Django в db.sqlite3
+python manage.py migrate            # таблицы Django в db.sqlite3 (users.User)
+python manage.py createsuperuser    # учётная запись администратора
 python db/import_sqlite_to_orm.py   # перенос данных ПР7 в базу Django
 ```
+
+С ПР14 база данных хранится вне репозитория (`db.sqlite3`
+в `.gitignore`): пользовательская модель требует пересоздания
+схемы (см. раздел «Пользователи и разграничение доступа»).
+Письма файлового почтового бэкенда сохраняются в каталоге
+`sent_emails/` (gitignored) — по ним проверяется
+восстановление пароля без реального SMTP-сервера.
 
 Веб-версия (Django):
 
@@ -539,7 +614,9 @@ http://127.0.0.1:8000/
 
 Админ-зона: `/admin/` (создание суперпользователя —
 `python manage.py createsuperuser`; учётная запись Django
-отличается от модели Employee предметной области).
+отличается от модели Employee предметной области). В админ-зоне
+управляются учётные записи (`CustomUserAdmin`), группы
+(«Менеджеры бронирований») и разрешения.
 Django Debug Toolbar отображается на страницах при
 DEBUG = True с локального адреса (INTERNAL_IPS).
 
@@ -618,5 +695,18 @@ flake8
    (метод cancel(), запись сохраняется), загрузка фото
    предмета (ImageField, Pillow, MEDIA_ROOT, request.FILES,
    enctype="multipart/form-data"); 28 новых тестов форм.
-   Далее: пользователи и аутентификация, API.
+   ПР14 выполнен: пользовательская подсистема — модель
+   User(AbstractUser) с полем name и AUTH_USER_MODEL,
+   связь броней с пользователем, вход/выход на LoginView/
+   LogoutView, регистрация через UserCreationForm с
+   обязательной почтой и страницей подтверждения, профиль
+   (ModelForm, только name/email, get_object() = request.user),
+   смена и восстановление пароля (письмо файлового бэкенда
+   с uidb64/token), разграничение доступа (LoginRequiredMixin,
+   @login_required, фильтр выборки по request.user,
+   серверное назначение владельца), группа «Менеджеры
+   бронирований», пользовательское разрешение
+   cancel_reservation и контекстный процессор is_manager;
+   68 новых тестов пользователей и доступа.
+   Далее: API.
 4. **Этап 4:** контейнеризация и CI/CD.
