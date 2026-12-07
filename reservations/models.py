@@ -6,6 +6,7 @@
 ссылаются на один предмет и одну постановку.
 """
 
+from django.conf import settings
 from django.db import models
 
 
@@ -130,6 +131,20 @@ class Reservation(models.Model):
         blank=True,
         verbose_name="Оформил",
     )
+    # Пользователь-владелец брони (ПР14). Заполняется на стороне
+    # сервера при создании брони из веб-интерфейса текущим
+    # авторизованным пользователем. Поле необязательное:
+    # исторические брони, перенесённые из базы ПР7 в ПР9,
+    # сохраняются без владельца и остаются доступны в статистике
+    # и административной панели.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reservations",
+        null=True,
+        blank=True,
+        verbose_name="Пользователь",
+    )
     reservation_date = models.DateField(
         "Дата бронирования",
         help_text="Дата, на которую предмет нужен постановке.",
@@ -153,6 +168,14 @@ class Reservation(models.Model):
         ordering = ["reservation_date", "id"]
         verbose_name = "Бронирование"
         verbose_name_plural = "Бронирования"
+        # Пользовательское разрешение (ПР14): право отменять
+        # любые брони, назначается группе «Менеджеры
+        # бронирований» независимо от владения записью.
+        # Полное имя разрешения складывается из имени приложения
+        # и кодового имени: reservations.cancel_reservation.
+        permissions = [
+            ("cancel_reservation", "Может отменять любые бронирования"),
+        ]
 
     def __str__(self) -> str:
         """Вернуть представление брони со статусом."""

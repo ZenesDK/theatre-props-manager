@@ -48,6 +48,11 @@ INSTALLED_APPS = [
     'props.apps.PropsConfig',
     'reservations.apps.ReservationsConfig',
 
+    # Пользователи и подсистема аутентификации (ПР14):
+    # пользовательская модель на базе AbstractUser,
+    # регистрация, вход, профиль, восстановление пароля.
+    'users.apps.UsersConfig',
+
     # Инструмент анализа SQL-запросов (ПР10);
     # панель работает только при DEBUG = True.
     'debug_toolbar',
@@ -99,6 +104,14 @@ DATABASES = {
     }
 }
 
+
+# Пользовательская модель, используемая системой
+# аутентификации Django (ПР14): вместо стандартной модели
+# django.contrib.auth.models.User учётные записи хранятся
+# в модели users.User на базе AbstractUser. Связи с
+# пользователем в других моделях объявляются строкой
+# settings.AUTH_USER_MODEL, а не конкретным классом.
+AUTH_USER_MODEL = 'users.User'
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
