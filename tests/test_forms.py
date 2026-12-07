@@ -7,6 +7,10 @@
 годность к бронированию, служебное поле reserved_at),
 отмену брони через POST-запрос и загрузку фото предмета.
 
+Страницы броней (ПР14) открыты только авторизованному
+пользователю: клиентские тесты выполняются после force_login(),
+фикстурные брони принадлежат пользователю user.
+
 Данные создаются моделями Django в тестовой базе
 (OrmDataMixin из тестов ПР9-ПР10); тестовый клиент Django
 не проверяет CSRF-токен, поэтому POST-запросы имитируют
@@ -48,6 +52,10 @@ def make_png(name: str = "photo.png") -> SimpleUploadedFile:
 class ReservationFilterFormTests(OrmDataMixin, TestCase):
     """Форма фильтрации списка броней (GET-запросы)."""
 
+    def setUp(self):
+        """Страницы броней открыты авторизованному (ПР14)."""
+        self.client.force_login(self.user)
+
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
@@ -56,6 +64,7 @@ class ReservationFilterFormTests(OrmDataMixin, TestCase):
         cls.extra = Reservation.objects.create(
             prop=cls.repair_prop,
             production=cls.other_production,
+            user=cls.user,
             reservation_date=datetime.date(2030, 6, 1),
             reserved_at=datetime.datetime(2026, 9, 21, 10, 0, 0),
         )
@@ -138,6 +147,10 @@ class ReservationFilterFormTests(OrmDataMixin, TestCase):
 
 class ReservationCreateTests(OrmDataMixin, TestCase):
     """Создание брони через ModelForm (reservation_create)."""
+
+    def setUp(self):
+        """Страницы броней открыты авторизованному (ПР14)."""
+        self.client.force_login(self.user)
 
     def test_create_page_shows_form_with_csrf(self):
         response = self.client.get("/reservations/create/")
@@ -254,6 +267,10 @@ class ReservationCreateTests(OrmDataMixin, TestCase):
 class ReservationUpdateTests(OrmDataMixin, TestCase):
     """Редактирование активной брони через instance."""
 
+    def setUp(self):
+        """Страницы броней открыты авторизованному (ПР14)."""
+        self.client.force_login(self.user)
+
     def test_update_page_prefilled_with_instance(self):
         response = self.client.get(
             f"/reservations/{self.reservation.pk}/edit/"
@@ -348,6 +365,10 @@ class ReservationUpdateTests(OrmDataMixin, TestCase):
 
 class ReservationCancelTests(OrmDataMixin, TestCase):
     """Отмена брони через POST-запрос."""
+
+    def setUp(self):
+        """Страницы броней открыты авторизованному (ПР14)."""
+        self.client.force_login(self.user)
 
     def test_cancel_post_changes_status(self):
         response = self.client.post(

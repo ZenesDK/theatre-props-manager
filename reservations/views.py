@@ -11,6 +11,16 @@
 изменений: ReservationFilterForm, ReservationForm и правила
 предметной области работают как раньше.
 
+Начиная с ПР14 операции с бронями доступны только
+авторизованным пользователям (LoginRequiredMixin у CBV,
+@login_required у функциональной отмены), а выборка
+ограничивается владельцем: get_queryset() фильтрует записи
+по request.user, создающая бронь получает владельца на
+стороне сервера в form_valid(), отмена ищет запись сразу
+по идентификатору И пользователю (чужая бронь даёт 404).
+Статистика и страницы предметов сохранили прежнюю
+доступность.
+
 Начиная с ПР9 данные получают средствами Django ORM:
 модели Reservation, Production, Employee (приложение
 reservations) и Prop (приложение props). Фильтрация по
@@ -25,6 +35,8 @@ reservations) и Prop (приложение props). Фильтрация по
 страница агрегатов, а не список объектов модели.
 """
 
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
 from django.http import HttpRequest, HttpResponse
@@ -84,20 +96,22 @@ def _check_reservation_rules(form, exclude_pk=None) -> bool:
     return True
 
 
-class ReservationListView(DataMixin, ListView):
-    """Список активных броней с фильтрацией и сортировкой (ПР13).
+class ReservationListView(LoginRequiredMixin, DataMixin, ListView):
+    """Список активных броней текущего пользователя (ПР13, ПР14).
+
+    LoginRequiredMixin требует авторизацию: гость
+    перенаправляется на страницу входа (LOGIN_URL), а не
+    видит чужие данные. Выборка ограничена владельцем:
+    get_queryset() фильтрует активные брони по
+    request.user, поэтому ни параметры формы, ни ручной
+    адрес не добавят в список записи других пользователей.
 
     ListView получает список объектов и передаёт его в шаблон
     вместо ручного render(). Пагинация включается атрибутом
     paginate_by, унаследованным от примеси DataMixin (5 броней
-    на странице): объект Paginator и разбор GET-параметра page
-    больше не нужны — Django разбивает выборку сам и передаёт
-    в шаблон page_obj, paginator и is_paginated.
-
-    Логика фильтрации прежнего функционального представления
-    сохранена: параметры GET проверяются формой
-    ReservationFilterForm (ПР11), значения извлекаются
-    из cleaned_data только после успешной валидации.
+    на странице). Логика фильтрации прежнего функционального
+    представления сохранена: параметры GET проверяются формой
+    ReservationFilterForm (ПР11).
     """
 
     model = Reservation
@@ -146,8 +160,14 @@ class ReservationListView(DataMixin, ListView):
             sort = form.cleaned_data["sort"] or "date"
 
         # Активные брони выбираются методом active()
-        # пользовательского менеджера QuerySet (ПР10).
-        reservations_list = Reservation.objects.active()
+        # пользовательского менеджера QuerySet (ПР10)
+        # и ограничиваются текущим пользователем (ПР14):
+        # владелец применяется к набору объектов, а не
+        # к параметрам формы, поэтому подмена GET-параметров
+        # не расширяет выборку.
+        reservations_list = Reservation.objects.active().filter(
+            user=self.request.user,
+        )
 
         if selected_date:
             reservations_list = reservations_list.filter(
@@ -227,8 +247,8 @@ class ReservationListView(DataMixin, ListView):
         return context
 
 
-class ReservationDetailView(DataMixin, DetailView):
-    """Карточка брони (ПР13).
+class ReservationDetailView(LoginRequiredMixin, DataMixin, DetailView):
+    """Карточка брони текущего пользователя (ПР13, ПР14).
 
     DetailView самостоятельно получает один объект по первичному
     ключу из URL и передаёт его в шаблон; 404 возвращается
@@ -238,6 +258,11 @@ class ReservationDetailView(DataMixin, DetailView):
     в URL параметр с именем pk. select_related загружает предмет,
     постановку и оформителя одним SQL-запросом (перезагружаем
     get_queryset()).
+
+    Разграничение доступа (ПР14): get_queryset() фильтрует
+    записи по request.user, поэтому чужая бронь по прямой
+    ссылке не найдётся в наборе — DetailView вернёт 404, а не
+    откроет чужие данные.
     """
 
     model = Reservation
@@ -251,9 +276,12 @@ class ReservationDetailView(DataMixin, DetailView):
 
         get_object() использует get_queryset(): на карточке
         связанные объекты доступны через внешние ключи без
-        дополнительных обращений к базе.
+        дополнительных обращений к базе. Фильтр по пользователю
+        (ПР14) ограничивает набор бронями текущего пользователя.
         """
-        return Reservation.objects.select_related(
+        return Reservation.objects.filter(
+            user=self.request.user,
+        ).select_related(
             "prop",
             "production",
             "reserved_by",
@@ -273,8 +301,8 @@ class ReservationDetailView(DataMixin, DetailView):
         )
 
 
-class ReservationCreateView(DataMixin, CreateView):
-    """Создание брони классовым представлением (ПР13).
+class ReservationCreateView(LoginRequiredMixin, DataMixin, CreateView):
+    """Создание брони классовым представлением (ПР13, ПР14).
 
     CreateView обеспечивает стандартный цикл обработки формы:
     GET показывает пустую форму, POST проверяет данные и создаёт
@@ -283,6 +311,11 @@ class ReservationCreateView(DataMixin, CreateView):
     и template_name. Начальное значение даты задаётся
     get_initial(). Статус новой брони не выбирается
     пользователем: модель задаёт ACTIVE по умолчанию.
+
+    Владелец брони (ПР14) назначается в form_valid() на стороне
+    сервера: form.instance.user = self.request.user выполняется
+    до сохранения, значение из браузера не используется —
+    пользователь не может передать чужой идентификатор владельца.
 
     Правила предметной области (негодный предмет, занятость
     предмета на дату) проверяются в form_valid() после
@@ -307,14 +340,19 @@ class ReservationCreateView(DataMixin, CreateView):
         return initial
 
     def form_valid(self, form):
-        """Проверить правила предметной области и сохранить бронь.
+        """Назначить владельца, проверить правила и сохранить бронь.
 
-        Вызов super().form_valid(form) выполняет form.save()
-        и перенаправление на success_url. Перед ним в форму
+        Владелец назначается первым (ПР14): form.instance.user
+        = self.request.user до super().form_valid(form). Затем
+        super().form_valid(form) выполняет form.save()
+        и перенаправление на success_url. Перед сохранением в форму
         добавляются общие ошибки правил, если они нарушены, —
         тогда вызывается form_invalid(): карточка не сохраняется,
         шаблон перерисовывается с сообщениями.
         """
+        # Владелец брони - текущий авторизованный пользователь;
+        # значение из формы не используется.
+        form.instance.user = self.request.user
         if not _check_reservation_rules(form):
             return self.form_invalid(form)
         # Время оформления задаёт сервер по часам проекта;
@@ -323,16 +361,18 @@ class ReservationCreateView(DataMixin, CreateView):
         return super().form_valid(form)
 
 
-class ReservationUpdateView(DataMixin, UpdateView):
-    """Редактирование активной брони классовым представлением.
+class ReservationUpdateView(LoginRequiredMixin, DataMixin, UpdateView):
+    """Редактирование активной брони её владельцем (ПР13, ПР14).
 
     UpdateView работает с существующим объектом: форма
     заполняется текущими значениями (instance), а form.save()
     обновляет запись вместо создания новой. Редактируются только
-    активные брони: get_queryset() возвращает manager.active(),
-    поэтому get_object() вернёт 404 для отменённой и завершённой
-    брони или несуществующего номера — прежняя проверка
-    get_object_or_404 сохранена средствами CBV.
+    активные брони текущего пользователя: get_queryset()
+    возвращает active().filter(user=request.user), поэтому
+    get_object() вернёт 404 для отменённой и завершённой брони,
+    несуществующего номера или чужой записи — прежняя проверка
+    get_object_or_404 сохранена средствами CBV и дополнена
+    проверкой владельца (ПР14).
 
     Проверка занятости исключает саму редактируемую запись,
     сохранение без изменений исторической даты работает как
@@ -349,8 +389,14 @@ class ReservationUpdateView(DataMixin, UpdateView):
     pk_url_kwarg = "reservation_id"
 
     def get_queryset(self):
-        """Ограничить выборку активными бронями (иначе 404)."""
-        return Reservation.objects.active()
+        """Ограничить выборку активными бронями владельца.
+
+        Отменённая, завершённая или чужая (ПР14) бронь
+        даёт 404 вместо страницы редактирования.
+        """
+        return Reservation.objects.active().filter(
+            user=self.request.user,
+        )
 
     def form_valid(self, form):
         """Проверить правила предметной области и сохранить запись.
@@ -374,28 +420,36 @@ class ReservationUpdateView(DataMixin, UpdateView):
         )
 
 
+@login_required
 @require_POST
 def reservation_cancel(
     request: HttpRequest,
     reservation_id: int,
 ) -> HttpResponse:
-    """Отмена активной брони через POST-запрос (ПР11).
+    """Отмена активной брони её владельцем через POST (ПР11, ПР14).
 
     Отмена изменяет состояние данных, поэтому выполняется
     только методом POST: require_POST возвращает 405 на прямой
-    GET-запрос к адресу отмены. Запись не удаляется (метод
-    delete() не вызывается): cancel() модели меняет статус
-    на CANCELLED и сохраняет запись — история броней
-    сохраняется. Представление осталось функциональным:
-    типовой DeleteView выполняет удаление, что запрещено
-    правилами предметной области.
+    GET-запрос к адресу отмены. Декоратор login_required стоит
+    внешним (над require_POST): неавторизованный пользователь
+    сначала перенаправляется на страницу входа, а не получает
+    405. Запись не удаляется (метод delete() не вызывается):
+    cancel() модели меняет статус на CANCELLED и сохраняет
+    запись — история броней сохраняется. Представление осталось
+    функциональным: типовой DeleteView выполняет удаление, что
+    запрещено правилами предметной области.
 
-    Поиск ограничен активными бронями: повторная отмена уже
-    отменённой или завершённой брони возвращает 404.
+    Поиск ограничен одновременно активными бронями и записями
+    текущего пользователя (ПР14): get_object_or_404() принимает
+    условия pk=reservation_id и user=request.user — отменить
+    чужую бронь невозможно, обращение к чужому идентификатору
+    возвращает 404. Повторная отмена уже отменённой или
+    завершённой брони также даёт 404.
     """
     reservation = get_object_or_404(
         Reservation.objects.active(),
         pk=reservation_id,
+        user=request.user,
     )
     # Метод модели меняет статус на CANCELLED
     # и сохраняет запись через update_fields.

@@ -5,10 +5,16 @@
 пагинация, статистика и обработка ошибок. Данные создаются
 моделями Django в тестовой базе; исходные JSON-файлы и
 data/theatre_props.sqlite не используются.
+
+С ПР14 страницы броней доступны только авторизованному
+пользователю и показывают его собственные записи: фикстуры
+создают учётную запись user, владельцем броней назначается
+именно она, а тесты страниц выполняются после force_login().
 """
 
 import datetime
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import ProtectedError
 from django.test import TestCase
@@ -20,6 +26,8 @@ from reservations.models import (
     Reservation,
 )
 
+User = get_user_model()
+
 
 class OrmDataMixin:
     """Общие данные для тестов ORM и страниц.
@@ -28,10 +36,20 @@ class OrmDataMixin:
     super().setUpTestData() и получают одни и те же записи.
     Идентификаторы не фиксируются: в тестах используются
     первичные ключи созданных объектов.
+
+    Пользователь user (ПР14) - владелец броней в фикстурах:
+    страницы списка, карточки, создания и редактирования
+    открыты только ему (классы наследуют LoginRequiredMixin).
     """
 
     @classmethod
     def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="rekvizitor",
+            password="Parol-2026-kremlin",
+            name="Анна Реквизитор",
+            email="rekvizitor@example.com",
+        )
         cls.location = Location.objects.create(name="Склад №1")
         cls.production = Production.objects.create(
             title="Гроза",
@@ -84,12 +102,14 @@ class OrmDataMixin:
             prop=cls.prop,
             production=cls.production,
             reserved_by=cls.employee,
+            user=cls.user,
             reservation_date=datetime.date(2030, 5, 1),
             reserved_at=datetime.datetime(2026, 9, 20, 10, 0, 0),
         )
         cls.cancelled = Reservation.objects.create(
             prop=cls.prop,
             production=cls.other_production,
+            user=cls.user,
             reservation_date=datetime.date(2030, 5, 2),
             reserved_at=datetime.datetime(2026, 9, 20, 11, 0, 0),
             status=Reservation.Status.CANCELLED,
@@ -376,9 +396,14 @@ class ReservationsPageTests(OrmDataMixin, TestCase):
         cls.extra_reservation = Reservation.objects.create(
             prop=cls.repair_prop,
             production=cls.other_production,
+            user=cls.user,
             reservation_date=datetime.date(2030, 6, 1),
             reserved_at=datetime.datetime(2026, 9, 21, 10, 0, 0),
         )
+
+    def setUp(self):
+        """Страницы броней открыты авторизованному (ПР14)."""
+        self.client.force_login(self.user)
 
     def list_names(self, response):
         """Имена предметов со страницы списка броней."""
@@ -515,9 +540,14 @@ class PaginationTests(OrmDataMixin, TestCase):
             Reservation.objects.create(
                 prop=cls.repair_prop,
                 production=cls.production,
+                user=cls.user,
                 reservation_date=datetime.date(2030, 7, day),
                 reserved_at=datetime.datetime(2026, 9, 22, 10, 0, 0),
             )
+
+    def setUp(self):
+        """Страницы броней открыты авторизованному (ПР14)."""
+        self.client.force_login(self.user)
 
     def test_two_pages_for_seven_items(self):
         response = self.client.get("/reservations/")
