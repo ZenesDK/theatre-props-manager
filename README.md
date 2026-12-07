@@ -164,20 +164,24 @@ Bootstrap 5.3 сохранён для базовой вёрстки; собст�
 
 ### Страницы
 
-| URL | Страница | View-функция |
+| URL | Страница | Представление |
 |---|---|---|
-| `/` | главная: описание и навигация | `homepage.views.index()` |
-| `/props/` | список реквизита из ORM с поиском по названию и инвентарному номеру (`?q=`, icontains) | `props.views.props()` |
-| `/props/available/` | поиск свободного реквизита на дату: `exclude()` по подзапросу активных броней и по статусам; проверка корректности даты | `props.views.available()` |
-| `/props/movements/` | журнал перемещений из ORM: `select_related` предмета, локации и сотрудника | `props.views.movements()` |
-| `/props/<int:prop_id>/` | карточка предмета (`get_object_or_404`): статус, локация, свободность на сегодня, ближайшая бронь | `props.views.prop_detail()` |
-| `/reservations/` | активные брони из ORM с фильтрацией (`?date=`, `?prop=`, `?production=`), сортировкой (`?sort=`) и пагинацией (5 на страницу) | `reservations.views.reservations()` |
-| `/reservations/statistics/` | статистика: `annotate(Count(..., filter=Q(...)))` по предметам + сводный `aggregate` | `reservations.views.statistics()` |
-| `/reservations/<int:reservation_id>/` | карточка брони: предмет, дата, постановка, оформитель (`select_related`) | `reservations.views.reservation_detail()` |
+| `/` | главная: описание и навигация | `homepage.views.IndexView` (TemplateView, ПР13) |
+| `/props/` | список реквизита из ORM с поиском по названию и инвентарному номеру (`?q=`, icontains) | `props.views.props()` (FBV) |
+| `/props/available/` | поиск свободного реквизита на дату: `exclude()` по подзапросу активных броней и по статусам; проверка корректности даты | `props.views.available()` (FBV) |
+| `/props/movements/` | журнал перемещений из ORM: `select_related` предмета, локации и сотрудника | `props.views.movements()` (FBV) |
+| `/props/<slug>/` | карточка предмета по slug: статус, локация, свободность на сегодня, ближайшая бронь | `props.views.PropDetailView` (DetailView, ПР13) |
+| `/props/<slug>/photo/` | загрузка и замена фото предмета | `props.views.prop_photo()` (FBV, ПР11) |
+| `/reservations/` | активные брони из ORM с фильтрацией (`?date=`, `?prop=`, `?production=`), сортировкой (`?sort=`) и пагинацией (5 на страницу) | `reservations.views.ReservationListView` (ListView, ПР13) |
+| `/reservations/statistics/` | статистика: `annotate(Count(..., filter=Q(...)))` по предметам + сводный `aggregate` | `reservations.views.statistics()` (FBV) |
+| `/reservations/create/` | создание брони через ReservationForm | `reservations.views.ReservationCreateView` (CreateView, ПР13) |
+| `/reservations/<int:reservation_id>/edit/` | редактирование активной брони | `reservations.views.ReservationUpdateView` (UpdateView, ПР13) |
+| `/reservations/<int:reservation_id>/cancel/` | отмена брони (только POST) | `reservations.views.reservation_cancel()` (FBV, ПР11) |
+| `/reservations/<int:reservation_id>/` | карточка брони: предмет, дата, постановка, оформитель (`select_related`) | `reservations.views.ReservationDetailView` (DetailView, ПР13) |
 | любой неизвестный адрес | страница «404 — страница не найдена» | `homepage.views.page_not_found()` |
 
 Если предмет или бронирование с указанным идентификатором
-не найдены, `get_object_or_404()` возвращает ответ 404
+не найдены, DetailView и get_object_or_404() возвращают ответ 404
 (собственная страница `404.html`).
 
 ## База данных
@@ -396,12 +400,46 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 исключён из репозитория); раздача подключена при DEBUG.
 Для ImageField требуется Pillow.
 
+### Классовые представления CBV (ПР13)
+
+Основные представления переведены на классовую основу
+с сохранением функциональности: маршруты, шаблоны, формы,
+проверки и контекст шаблонов не изменились.
+
+| Класс | База | Настройки |
+|---|---|---|
+| `reservations.ReservationListView` | `ListView` | `get_queryset()`: форма фильтрации ПР11, annotate + values, сортировка; пагинация `paginate_by = 5` из примеси; `paginate_queryset()` сохраняет мягкий откат get_page() на некорректном номере страницы; `get_context_data()`: форма, ошибка, прежнее имя `reservations` для объекта Page |
+| `reservations.ReservationDetailView` | `DetailView` | `pk_url_kwarg = "reservation_id"` (прежний параметр маршрута); `get_queryset()` со `select_related`; динамический заголовок через примесь |
+| `reservations.ReservationCreateView` | `CreateView` | `form_class = ReservationForm`; `get_initial()` подставляет сегодняшнюю дату; `form_valid()` проверяет правила предметной области и задаёт reserved_at; `success_url = reverse_lazy()` |
+| `reservations.ReservationUpdateView` | `UpdateView` | `get_queryset()` возвращает `active()` — отменённая/завершённая бронь даёт 404; проверка занятости исключает саму запись; форма заполнена instance |
+| `props.PropDetailView` | `DetailView` | выборка объекта по slug (`slug_field`/`slug_url_kwarg`); дополнительный контекст: доступность на сегодня, ближайшая бронь |
+| `homepage.views.IndexView` | `TemplateView` | статичная страница: `template_name` и заголовок из примеси, без обращения к моделям |
+
+Повторяющиеся операции вынесены в примесь
+`theaterprops.utils.DataMixin`: заголовок страницы (`title_page`
+попадает в контекст через `extra_context`), пагинация
+по умолчанию (`paginate_by = 5`), метод `get_mixin_context()`
+для динамических заголовков вида «Бронирование №5».
+Примесь подключается первой в списке наследования
+(MRO): `class ReservationListView(DataMixin, ListView)`.
+
+Представления `reservation_cancel` и `statistics` остались
+функциональными: отмена — POST-операция со сменой статуса
+(DeleteView выполнял бы удаление, запрещённое правилами
+предметной области), статистика — страница агрегатов,
+а не список объектов одной модели.
+
+Пагинация работает как раньше: ссылки навигации формируются
+шаблоном `{% querystring %}` и сохраняют параметры фильтрации
+при переходе между страницами.
+
 ## Структура проекта
 
 | Файл / каталог | Назначение |
 |---|---|
 | manage.py | команда управления Django-проектом |
 | theaterprops/ | пакет настроек Django-проекта (settings, urls, asgi, wsgi) |
+| theaterprops/utils.py | примесь DataMixin классовых представлений: заголовки, пагинация, контекст (ПР13) |
 | templates/ | шаблоны уровня проекта: base.html, 404.html, includes/navigation.html |
 | homepage/ | Django-приложение: главная страница и 404 (шаблоны, static) |
 | props/ | Django-приложение: модели Location, Prop, Movement + страницы реквизита |
@@ -432,7 +470,7 @@ unique. Ссылки в шаблонах — `{{ prop.get_absolute_url }}`;
 | data/ | JSON-данные приложения, база ПР7 data/theatre_props.sqlite и её резервная копия (создаются скриптами, gitignored) |
 | reports/ | Отчёты инвентаризаций (gitignored) |
 | media/ | Медиафайлы пользователей: фото предметов (ПР11, gitignored) |
-| tests/ | Автоматические тесты pytest (206 тестов: предметная модель ПР3, ORM, страницы, админ-элементы ПР10 и формы ПР11) |
+| tests/ | Автоматические тесты pytest (206 тестов: предметная модель ПР3, ORM, страницы, админ-элементы ПР10, формы ПР11 и страницы на CBV ПР13) |
 
 ## Формат хранения данных
 
