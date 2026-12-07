@@ -21,6 +21,11 @@
     <div class="ms-auto d-flex align-items-center">
         {% if user.is_authenticated %}
             <span class="nav-link">{{ user.name }}</span>
+            {% if is_manager %}
+                <span class="badge text-bg-danger align-self-center">
+                    Менеджер
+                </span>
+            {% endif %}
             <a class="nav-link"
                href="{% url 'users:profile' %}">
                 Мой профиль

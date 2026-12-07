@@ -86,6 +86,11 @@ TEMPLATES = [
                 # Общие данные проекта TheaterProps (ПР10):
                 # site_name и props_count во всех шаблонах.
                 'props.context_processors.props_context',
+
+                # Признак «менеджер бронирований» (ПР14):
+                # is_manager во всех шаблонах по разрешению
+                # reservations.change_reservation.
+                'users.context_processors.navigation_context',
             ],
         },
     },
