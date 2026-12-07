@@ -113,6 +113,17 @@ DATABASES = {
 # settings.AUTH_USER_MODEL, а не конкретным классом.
 AUTH_USER_MODEL = 'users.User'
 
+# Маршруты аутентификации (ПР14): адрес страницы входа,
+# куда Django перенаправляет неавторизованного пользователя
+# (LoginRequiredMixin и @login_required), и адреса возврата
+# после успешного входа и выхода. Используются имена
+# маршрутов с пространством имён приложений.
+LOGIN_URL = 'users:login'
+
+LOGIN_REDIRECT_URL = 'homepage:index'
+
+LOGOUT_REDIRECT_URL = 'homepage:index'
+
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 

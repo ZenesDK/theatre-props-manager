@@ -1,6 +1,9 @@
 {# Общая навигация сайта: подключается в base.html. #}
 {# Ссылки формируются именованными маршрутами Django. #}
-<nav class="nav bg-light border-bottom px-3">
+{# С ПР14 справа отображается состояние авторизации: имя #}
+{# пользователя и POST-форма выхода для авторизованного, #}
+{# ссылка «Войти» - для гостя. #}
+<nav class="nav bg-light border-bottom px-3 align-items-center">
     <a class="nav-link" href="{% url 'homepage:index' %}">Главная</a>
     <a class="nav-link" href="{% url 'props:props' %}">
         Реквизит ({{ props_count }})
@@ -14,4 +17,22 @@
     <a class="nav-link" href="{% url 'reservations:statistics' %}">
         Статистика
     </a>
+
+    <div class="ms-auto d-flex align-items-center">
+        {% if user.is_authenticated %}
+            <span class="nav-link">{{ user.name }}</span>
+            <form method="post"
+                  action="{% url 'users:logout' %}">
+                {% csrf_token %}
+                <button type="submit"
+                        class="btn btn-outline-secondary btn-sm">
+                    Выйти
+                </button>
+            </form>
+        {% else %}
+            <a class="nav-link" href="{% url 'users:login' %}">
+                Войти
+            </a>
+        {% endif %}
+    </div>
 </nav>

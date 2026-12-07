@@ -17,6 +17,7 @@ urlpatterns = [
     path("", include("homepage.urls")),
     path("props/", include("props.urls")),
     path("reservations/", include("reservations.urls")),
+    path("users/", include("users.urls")),
 ]
 
 # Маршруты панели отладки подключаются только в режиме
