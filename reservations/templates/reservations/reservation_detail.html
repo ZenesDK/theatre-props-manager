@@ -1,11 +1,8 @@
 {% extends "base.html" %}
 
 {% block title %}
-{% if reservation %}
-Бронирование №{{ reservation.id }} – TheaterProps
-{% else %}
-Бронирование не найдено – TheaterProps
-{% endif %}
+{# Динамический заголовок из get_mixin_context (ПР13). #}
+{{ title|default:"Бронирование" }} – TheaterProps
 {% endblock %}
 
 {% block content %}
