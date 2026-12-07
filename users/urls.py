@@ -113,4 +113,12 @@ urlpatterns = [
         views.RegisterDoneView.as_view(),
         name="register_done",
     ),
+    # Просмотр и редактирование профиля текущего пользователя.
+    # Доступ ограничен LoginRequiredMixin, объект - request.user:
+    # идентификатор в URL не передаётся.
+    path(
+        "profile/",
+        views.ProfileUpdateView.as_view(),
+        name="profile",
+    ),
 ]

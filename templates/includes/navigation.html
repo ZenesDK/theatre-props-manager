@@ -22,6 +22,10 @@
         {% if user.is_authenticated %}
             <span class="nav-link">{{ user.name }}</span>
             <a class="nav-link"
+               href="{% url 'users:profile' %}">
+                Мой профиль
+            </a>
+            <a class="nav-link"
                href="{% url 'users:password_change' %}">
                 Сменить пароль
             </a>
