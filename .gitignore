@@ -11,6 +11,9 @@ inventory_*.json
 *.odt
 *.odt#
 *.sqlite
+# Локальная база данных Django (ПР14): база создана заново
+# под пользовательскую модель, в репозиторий не включается.
+db.sqlite3
 flake8_report.txt
 *.patch
 *.docx
