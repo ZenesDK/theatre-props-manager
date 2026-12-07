@@ -1,5 +1,5 @@
-"""Страницы реквизита: список с поиском, карточка, поиск
-свободных предметов, журнал перемещений.
+"""Страницы реквизита: список с поиском, карточка (DetailView,
+ПР13), поиск свободных предметов, журнал перемещений.
 
 Начиная с ПР9 данные получают средствами Django ORM:
 модели Location, Prop, Movement (приложение props) и
@@ -15,11 +15,13 @@ from datetime import date, datetime
 from django.db.models import Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.generic import DetailView
 
 from props.models import Movement, Prop
 from reservations.models import Reservation
 
 from .forms import PropPhotoForm
+from theaterprops.utils import DataMixin
 
 
 def props(request: HttpRequest) -> HttpResponse:
@@ -44,34 +46,60 @@ def props(request: HttpRequest) -> HttpResponse:
     return render(request, "props/prop_list.html", context)
 
 
-def prop_detail(request: HttpRequest, slug: str) -> HttpResponse:
-    """Карточка предмета по URL-идентификатору (slug).
+class PropDetailView(DataMixin, DetailView):
+    """Карточка предмета по URL-идентификатору (slug, ПР13).
 
-    404, если предмет не найден. Slug формируется моделью
-    при сохранении (см. Prop.save) и состоит из
-    транслитерированного названия и первичного ключа.
+    DetailView получает один объект по текстовому идентификатору:
+    когда в маршруте есть параметр slug, класс выбирает объект
+    по атрибутам slug_field и slug_url_kwarg вместо первичного
+    ключа. Slug формируется моделью при сохранении (см. Prop.save)
+    и состоит из транслитерированного названия и первичного
+    ключа. 404 возвращается автоматически, когда предмета нет.
+
+    Дополнительный контекст — доступность предмета на сегодня
+    и ближайшая активная бронь — формируется в
+    get_context_data(): заголовок страницы динамический,
+    поэтому он добавляется через get_mixin_context() примеси.
     """
-    prop = get_object_or_404(
-        Prop.objects.select_related("location"),
-        slug=slug,
-    )
-    today = date.today()
-    available = prop.is_available_on(today)
-    upcoming = (
-        Reservation.objects.active()
-        .filter(
-            prop=prop,
-            reservation_date__gte=today,
+
+    model = Prop
+    template_name = "props/prop_detail.html"
+    context_object_name = "prop"
+    # Поиск по slug: совпадает со значениями по умолчанию,
+    # указан явно для наглядности настройки DetailView.
+    slug_field = "slug"
+    slug_url_kwarg = "slug"
+
+    def get_queryset(self):
+        """Загрузить локацию одним SQL-запросом (select_related)."""
+        return Prop.objects.select_related("location")
+
+    def get_context_data(self, **kwargs):
+        """Дополнить контекст доступностью и ближайшей бронью.
+
+        super().get_context_data(**kwargs) сохраняет стандартный
+        контекст DetailView (объект под именем prop), затем
+        get_mixin_context() примеси добавляет заголовок
+        и вычисленные значения.
+        """
+        context = super().get_context_data(**kwargs)
+        today = date.today()
+        available = self.object.is_available_on(today)
+        upcoming = (
+            Reservation.objects.active()
+            .filter(
+                prop=self.object,
+                reservation_date__gte=today,
+            )
+            .order_by("reservation_date", "id")
+            .first()
         )
-        .order_by("reservation_date", "id")
-        .first()
-    )
-    context = {
-        "prop": prop,
-        "available": available,
-        "upcoming": upcoming,
-    }
-    return render(request, "props/prop_detail.html", context)
+        return self.get_mixin_context(
+            context,
+            available=available,
+            upcoming=upcoming,
+            title=f"Предмет: {self.object.name}",
+        )
 
 
 def available(request: HttpRequest) -> HttpResponse:
