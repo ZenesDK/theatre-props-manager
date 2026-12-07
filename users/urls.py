@@ -11,6 +11,7 @@ URL вычислялся после загрузки всех маршрутов
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 
+from . import views
 from .forms import LoginForm
 
 app_name = "users"
@@ -96,5 +97,20 @@ urlpatterns = [
             template_name="registration/password_reset_complete.html",
         ),
         name="password_reset_complete",
+    ),
+    # Регистрация нового пользователя: CreateView с формой
+    # на базе UserCreationForm (пароль хешируется штатно).
+    path(
+        "register/",
+        views.RegisterView.as_view(),
+        name="register",
+    ),
+    # Страница успешной регистрации: TemplateView с ссылкой
+    # на вход. Адрес перенаправления RegisterView указывает
+    # на неё (users:register_done).
+    path(
+        "register-done/",
+        views.RegisterDoneView.as_view(),
+        name="register_done",
     ),
 ]

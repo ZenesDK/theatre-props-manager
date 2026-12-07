@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{# Страница успешной регистрации (ПР14): TemplateView без #}
+{# объекта модели; пользователь переходит со страницы к входу. #}
+
+{% block title %}
+    Регистрация завершена — TheaterProps
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mt-5">
+    <div class="col-md-6 col-lg-5 text-center">
+        <h2 class="mb-4">Регистрация завершена</h2>
+
+        <p>
+            Учётная запись создана. Теперь вы можете
+            войти в систему под своими учётными данными.
+        </p>
+
+        <a href="{% url 'users:login' %}" class="btn btn-primary">
+            Перейти к входу
+        </a>
+    </div>
+</div>
+{% endblock %}
