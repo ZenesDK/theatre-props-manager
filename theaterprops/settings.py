@@ -124,6 +124,22 @@ LOGIN_REDIRECT_URL = 'homepage:index'
 
 LOGOUT_REDIRECT_URL = 'homepage:index'
 
+# Электронная почта (ПР14): при разработке используется
+# файловый почтовый бэкенд — он не отправляет письма по сети,
+# а сохраняет каждое сообщение отдельным файлом в каталоге
+# sent_emails (исключён из Git). Это позволяет проверять
+# формирование писем восстановления пароля без реального
+# SMTP-сервера. В рабочей среде заменяется на smtp.EmailBackend
+# с параметрами сервера; секретные данные задаются через
+# переменные окружения, а не в коде.
+EMAIL_BACKEND = (
+    'django.core.mail.backends.filebased.EmailBackend'
+)
+
+EMAIL_FILE_PATH = BASE_DIR / 'sent_emails'
+
+DEFAULT_FROM_EMAIL = 'theaterprops@example.com'
+
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
